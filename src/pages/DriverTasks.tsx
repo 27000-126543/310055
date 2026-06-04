@@ -1,99 +1,142 @@
 import { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
-import {
-  Scan, Package, MapPin, Thermometer, CheckCircle, AlertCircle, Clock, Phone, User
-} from 'lucide-react';
+import { MapPin, Truck, Package, QrCode, Clock, AlertTriangle, CheckCircle, Phone, Bell } from 'lucide-react';
 import Layout from '@/components/Layout';
-import { useAuthStore } from '@/store/auth';
 import { api } from '@/utils/api';
-import { formatDateTime, formatOrderStatus, getStatusColor, formatTempType } from '@/utils/format';
+import { formatDateTime, formatMoney, formatOrderStatus, getStatusColor } from '@/utils/format';
 import { cn } from '@/lib/utils';
-import type { Order } from '../../shared/types';
+import type { Order, Alert } from '../../shared/types';
+import { useAuthStore } from '@/stores/auth';
+
+type Tab = 'pending' | 'in_progress' | 'completed' | 'alerts';
 
 export default function DriverTasks() {
-  const navigate = useNavigate();
   const { user } = useAuthStore();
+  const [activeTab, setActiveTab] = useState<Tab>('pending');
   const [loading, setLoading] = useState(true);
   const [orders, setOrders] = useState<Order[]>([]);
-  const [scanningOrder, setScanningOrder] = useState<number | null>(null);
-  const [showReportModal, setShowReportModal] = useState(false);
-  const [reportType, setReportType] = useState('');
-  const [reportDescription, setReportDescription] = useState('');
+  const [alerts, setAlerts] = useState<Alert[]>([]);
+  const [updatingOrderId, setUpdatingOrderId] = useState<number | null>(null);
+  const [acknowledgingAlertId, setAcknowledgingAlertId] = useState<number | null>(null);
 
-  useEffect(() => {
-    const fetchOrders = async () => {
-      if (!user) return;
-      setLoading(true);
-      try {
-        const res = await api.get<Order[]>(`/api/orders?driverId=${user.id}`);
-        setOrders(await res.json());
-      } catch (error) {
-        console.error('Failed to fetch orders:', error);
-      } finally {
-        setLoading(false);
-      }
-    };
-    fetchOrders();
-  }, [user]);
-
-  const activeOrders = orders.filter((o) => ['assigned', 'in_transit', 'arrived'].includes(o.status));
-  const completedOrders = orders.filter((o) => ['signed', 'completed'].includes(o.status));
-
-  const handleAcceptOrder = async (orderId: number) => {
-    setScanningOrder(orderId);
-    setTimeout(async () => {
-      try {
-        await api.patch(`/api/orders/${orderId}/status`, { status: 'in_transit' });
-        setOrders((prev) =>
-          prev.map((o) => (o.id === orderId ? { ...o, status: 'in_transit' as const } : o))
-        );
-      } catch (error) {
-        console.error('Failed to accept order:', error);
-      } finally {
-        setScanningOrder(null);
-      }
-    }, 1500);
+  const fetchData = async () => {
+    if (!user) return;
+    setLoading(true);
+    try {
+      const [ordersRes, alertsRes] = await Promise.all([
+        api.get<Order[]>('/api/orders'),
+        api.get<Alert[]>('/api/alerts'),
+      ]);
+      const ordersData = await ordersRes.json() || [];
+      const alertsData = await alertsRes.json() || [];
+      const driverOrders = ordersData.filter((o: Order) => o.driverId === user.id);
+      setOrders(driverOrders);
+      setAlerts(alertsData);
+    } catch (error) {
+      console.error('Failed to fetch data:', error);
+      alert('加载数据失败，请稍后重试');
+      setOrders([]);
+      setAlerts([]);
+    } finally {
+      setLoading(false);
+    }
   };
 
-  const handleArrived = async (orderId: number) => {
+  useEffect(() => {
+    fetchData();
+  }, [user]);
+
+  const pendingOrders = orders.filter(
+    (o) => o.status === 'assigned' || o.status === 'in_transit'
+  );
+  const inProgressOrders = orders.filter((o) => o.status === 'arrived');
+  const completedOrders = orders.filter(
+    (o) => o.status === 'signed' || o.status === 'completed'
+  );
+  const driverAlerts = alerts.filter(
+    (a) => a.relatedDriverId === user?.id || a.relatedOrderId !== undefined
+  );
+
+  const handleAcceptOrder = async (orderId: number) => {
+    setUpdatingOrderId(orderId);
     try {
-      await api.patch(`/api/orders/${orderId}/status`, { status: 'arrived' });
+      await api.put(`/api/orders/${orderId}/status`, { status: 'in_transit' });
+      setOrders((prev) =>
+        prev.map((o) => (o.id === orderId ? { ...o, status: 'in_transit' as const } : o))
+      );
+      alert('接单成功');
+    } catch (error) {
+      console.error('Failed to accept order:', error);
+      alert('操作失败，请稍后重试');
+    } finally {
+      setUpdatingOrderId(null);
+    }
+  };
+
+  const handleArrive = async (orderId: number) => {
+    setUpdatingOrderId(orderId);
+    try {
+      await api.put(`/api/orders/${orderId}/status`, { status: 'arrived' });
       setOrders((prev) =>
         prev.map((o) => (o.id === orderId ? { ...o, status: 'arrived' as const } : o))
       );
+      alert('已确认到达');
     } catch (error) {
       console.error('Failed to update status:', error);
+      alert('操作失败，请稍后重试');
+    } finally {
+      setUpdatingOrderId(null);
     }
   };
 
-  const handleSigned = async (orderId: number) => {
+  const handleSign = async (orderId: number) => {
+    setUpdatingOrderId(orderId);
     try {
-      await api.patch(`/api/orders/${orderId}/status`, { status: 'signed' });
+      await api.put(`/api/orders/${orderId}/status`, { status: 'signed' });
       setOrders((prev) =>
         prev.map((o) => (o.id === orderId ? { ...o, status: 'signed' as const } : o))
       );
+      alert('签收成功');
     } catch (error) {
-      console.error('Failed to update status:', error);
+      console.error('Failed to sign:', error);
+      alert('操作失败，请稍后重试');
+    } finally {
+      setUpdatingOrderId(null);
     }
   };
 
-  const handleSubmitReport = async () => {
-    alert('异常已上报');
-    setShowReportModal(false);
-    setReportType('');
-    setReportDescription('');
+  const handleAcknowledgeAlert = async (alertId: number) => {
+    setAcknowledgingAlertId(alertId);
+    try {
+      await api.post(`/api/alerts/${alertId}/acknowledge`);
+      setAlerts((prev) =>
+        prev.map((a) => (a.id === alertId ? { ...a, acknowledged: true } : a))
+      );
+      alert('告警已确认');
+    } catch (error) {
+      console.error('Failed to acknowledge alert:', error);
+      alert('操作失败，请稍后重试');
+    } finally {
+      setAcknowledgingAlertId(null);
+    }
   };
 
-  const getNextAction = (order: Order) => {
-    switch (order.status) {
-      case 'assigned':
-        return { label: '扫码接单', action: () => handleAcceptOrder(order.id) };
-      case 'in_transit':
-        return { label: '确认到达', action: () => handleArrived(order.id) };
-      case 'arrived':
-        return { label: '确认签收', action: () => handleSigned(order.id) };
+  const tabs = [
+    { id: 'pending' as Tab, label: '待接单', count: pendingOrders.length, icon: Package },
+    { id: 'in_progress' as Tab, label: '运输中', count: inProgressOrders.length, icon: Truck },
+    { id: 'completed' as Tab, label: '已完成', count: completedOrders.length, icon: CheckCircle },
+    { id: 'alerts' as Tab, label: '告警', count: driverAlerts.filter((a) => !a.acknowledged).length, icon: Bell },
+  ];
+
+  const getDisplayOrders = () => {
+    switch (activeTab) {
+      case 'pending':
+        return pendingOrders;
+      case 'in_progress':
+        return inProgressOrders;
+      case 'completed':
+        return completedOrders;
       default:
-        return null;
+        return [];
     }
   };
 
@@ -103,68 +146,128 @@ export default function DriverTasks() {
         <div className="flex items-center justify-between">
           <h1 className="text-2xl font-bold text-gray-800">司机工作台</h1>
           <button
-            onClick={() => setShowReportModal(true)}
-            className="flex items-center gap-2 px-4 py-2 bg-red-500 text-white rounded-lg hover:bg-red-600 transition-colors"
+            onClick={fetchData}
+            className="px-4 py-2 text-cyan-600 hover:bg-cyan-50 rounded-lg transition-colors"
           >
-            <AlertCircle className="w-4 h-4" />
-            异常上报
+            刷新
           </button>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          <div className="bg-white rounded-xl p-4 shadow-sm">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 bg-orange-50 rounded-lg flex items-center justify-center">
-                <Clock className="w-5 h-5 text-orange-600" />
-              </div>
-              <div>
-                <p className="text-sm text-gray-500">待执行</p>
-                <p className="text-2xl font-bold text-gray-800">{activeOrders.filter((o) => o.status === 'assigned').length}</p>
-              </div>
+        <div className="bg-gradient-to-r from-cyan-500 to-blue-600 rounded-xl p-6 text-white">
+          <div className="flex items-center gap-4">
+            <div className="w-16 h-16 rounded-full bg-white/20 flex items-center justify-center">
+              <span className="text-3xl font-bold">{user?.name?.charAt(0) || 'D'}</span>
             </div>
-          </div>
-          <div className="bg-white rounded-xl p-4 shadow-sm">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 bg-blue-50 rounded-lg flex items-center justify-center">
-                <Package className="w-5 h-5 text-blue-600" />
-              </div>
-              <div>
-                <p className="text-sm text-gray-500">运输中</p>
-                <p className="text-2xl font-bold text-gray-800">{activeOrders.filter((o) => o.status === 'in_transit').length}</p>
-              </div>
+            <div className="flex-1">
+              <h3 className="text-xl font-bold">{user?.name || '司机'}</h3>
+              <p className="text-cyan-100">{user?.phone || ''}</p>
             </div>
-          </div>
-          <div className="bg-white rounded-xl p-4 shadow-sm">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 bg-green-50 rounded-lg flex items-center justify-center">
-                <CheckCircle className="w-5 h-5 text-green-600" />
-              </div>
-              <div>
-                <p className="text-sm text-gray-500">今日完成</p>
-                <p className="text-2xl font-bold text-gray-800">{completedOrders.length}</p>
-              </div>
+            <div className="text-right">
+              <p className="text-cyan-100 text-sm">今日任务</p>
+              <p className="text-2xl font-bold">{pendingOrders.length + inProgressOrders.length}</p>
             </div>
           </div>
         </div>
 
         <div className="bg-white rounded-xl shadow-sm">
-          <div className="p-4 border-b border-gray-100">
-            <h3 className="text-lg font-semibold text-gray-800">运输任务</h3>
+          <div className="flex overflow-x-auto border-b border-gray-100">
+            {tabs.map((tab) => (
+              <button
+                key={tab.id}
+                onClick={() => setActiveTab(tab.id)}
+                className={cn(
+                  'flex-1 min-w-[100px] flex items-center justify-center gap-2 px-4 py-3 font-medium transition-colors whitespace-nowrap',
+                  activeTab === tab.id
+                    ? 'text-cyan-600 border-b-2 border-cyan-600'
+                    : 'text-gray-500 hover:text-gray-700'
+                )}
+              >
+                <tab.icon className="w-4 h-4" />
+                {tab.label}
+                {tab.count > 0 && (
+                  <span
+                    className={cn(
+                      'px-2 py-0.5 text-xs rounded-full',
+                      activeTab === tab.id ? 'bg-cyan-100 text-cyan-800' : 'bg-gray-100 text-gray-600'
+                    )}
+                  >
+                    {tab.count}
+                  </span>
+                )}
+              </button>
+            ))}
           </div>
-          <div className="divide-y divide-gray-100">
-            {loading ? (
-              Array.from({ length: 3 }).map((_, i) => (
-                <div key={i} className="p-4 animate-pulse">
+
+          {loading ? (
+            <div className="p-8">
+              {Array.from({ length: 3 }).map((_, i) => (
+                <div key={i} className="animate-pulse mb-4">
                   <div className="h-4 bg-gray-200 rounded w-32 mb-2" />
-                  <div className="h-3 bg-gray-200 rounded w-24" />
+                  <div className="h-3 bg-gray-200 rounded w-48" />
                 </div>
-              ))
-            ) : activeOrders.length === 0 ? (
-              <div className="p-8 text-center text-gray-500">暂无运输任务</div>
-            ) : (
-              activeOrders.map((order) => {
-                const nextAction = getNextAction(order);
-                return (
+              ))}
+            </div>
+          ) : activeTab === 'alerts' ? (
+            <div className="divide-y divide-gray-100">
+              {driverAlerts.length === 0 ? (
+                <div className="p-8 text-center text-gray-500">暂无告警信息</div>
+              ) : (
+                driverAlerts.map((alert) => (
+                  <div key={alert.id} className="p-4 hover:bg-gray-50">
+                    <div className="flex items-start gap-3">
+                      <div
+                        className={cn(
+                          'w-10 h-10 rounded-lg flex items-center justify-center flex-shrink-0',
+                          alert.type === 'temperature'
+                            ? 'bg-red-100'
+                            : alert.type === 'delay'
+                            ? 'bg-orange-100'
+                            : 'bg-yellow-100'
+                        )}
+                      >
+                        <AlertTriangle
+                          className={cn(
+                            'w-5 h-5',
+                            alert.type === 'temperature'
+                              ? 'text-red-600'
+                              : alert.type === 'delay'
+                              ? 'text-orange-600'
+                              : 'text-yellow-600'
+                          )}
+                        />
+                      </div>
+                      <div className="flex-1">
+                        <div className="flex items-center justify-between">
+                          <h4 className="font-medium text-gray-800">{alert.title}</h4>
+                          <span className="text-xs text-gray-400">{formatDateTime(alert.createdAt)}</span>
+                        </div>
+                        <p className="text-sm text-gray-500 mt-1">{alert.description}</p>
+                        {!alert.acknowledged && (
+                          <button
+                            onClick={() => handleAcknowledgeAlert(alert.id)}
+                            disabled={acknowledgingAlertId === alert.id}
+                            className={cn(
+                              'mt-2 px-3 py-1 text-sm rounded-lg transition-colors',
+                              acknowledgingAlertId === alert.id
+                                ? 'bg-gray-100 text-gray-400'
+                                : 'bg-cyan-100 text-cyan-700 hover:bg-cyan-200'
+                            )}
+                          >
+                            {acknowledgingAlertId === alert.id ? '处理中...' : '确认告警'}
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          ) : (
+            <div className="divide-y divide-gray-100">
+              {getDisplayOrders().length === 0 ? (
+                <div className="p-8 text-center text-gray-500">暂无订单</div>
+              ) : (
+                getDisplayOrders().map((order) => (
                   <div key={order.id} className="p-4 hover:bg-gray-50">
                     <div className="flex items-start justify-between mb-3">
                       <div>
@@ -175,103 +278,91 @@ export default function DriverTasks() {
                         {formatOrderStatus(order.status)}
                       </span>
                     </div>
-                    <div className="grid grid-cols-2 gap-3 mb-4 text-sm">
-                      <div className="flex items-center gap-1 text-gray-500">
-                        <MapPin className="w-4 h-4" />
-                        <span>{order.origin} → {order.destination}</span>
-                      </div>
-                      <div className="flex items-center gap-1 text-gray-500">
-                        <Thermometer className="w-4 h-4" />
-                        <span>{formatTempType(order.temperatureRequirement.type)}</span>
-                      </div>
-                      <div className="flex items-center gap-1 text-gray-500">
-                        <Package className="w-4 h-4" />
-                        <span>{order.weight}kg / {order.quantity}件</span>
-                      </div>
-                      <div className="flex items-center gap-1 text-gray-500">
-                        <Clock className="w-4 h-4" />
-                        <span>预计到达: {formatDateTime(order.estimatedArrival)}</span>
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-3">
-                      {nextAction && (
-                        <button
-                          onClick={nextAction.action}
-                          disabled={scanningOrder === order.id}
-                          className={cn(
-                            'flex-1 py-2 rounded-lg font-medium transition-colors flex items-center justify-center gap-2',
-                            scanningOrder === order.id
-                              ? 'bg-gray-100 text-gray-400 cursor-not-allowed'
-                              : 'bg-cyan-500 text-white hover:bg-cyan-600'
-                          )}
-                        >
-                          <Scan className={cn('w-4 h-4', scanningOrder === order.id && 'animate-spin')} />
-                          {scanningOrder === order.id ? '扫码中...' : nextAction.label}
-                        </button>
-                      )}
-                      <button
-                        onClick={() => navigate(`/orders/${order.id}`)}
-                        className="px-4 py-2 border border-gray-200 rounded-lg text-gray-600 hover:bg-gray-50 transition-colors"
-                      >
-                        查看详情
-                      </button>
-                    </div>
-                  </div>
-                );
-              })
-            )}
-          </div>
-        </div>
 
-        {showReportModal && (
-          <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
-            <div className="bg-white rounded-2xl w-full max-w-md mx-4 overflow-hidden">
-              <div className="p-4 border-b border-gray-100">
-                <h3 className="text-lg font-semibold text-gray-800">异常上报</h3>
-              </div>
-              <div className="p-6 space-y-4">
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-2">异常类型</label>
-                  <select
-                    value={reportType}
-                    onChange={(e) => setReportType(e.target.value)}
-                    className="w-full px-4 py-2 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-cyan-200 focus:border-cyan-400"
-                  >
-                    <option value="">请选择异常类型</option>
-                    <option value="temperature">温度异常</option>
-                    <option value="delay">运输延误</option>
-                    <option value="vehicle">车辆故障</option>
-                    <option value="other">其他</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-2">异常描述</label>
-                  <textarea
-                    value={reportDescription}
-                    onChange={(e) => setReportDescription(e.target.value)}
-                    placeholder="请详细描述异常情况..."
-                    rows={4}
-                    className="w-full px-4 py-2 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-cyan-200 focus:border-cyan-400"
-                  />
-                </div>
-                <div className="flex gap-3">
-                  <button
-                    onClick={() => setShowReportModal(false)}
-                    className="flex-1 py-2 border border-gray-200 rounded-lg text-gray-600 hover:bg-gray-50 transition-colors"
-                  >
-                    取消
-                  </button>
-                  <button
-                    onClick={handleSubmitReport}
-                    className="flex-1 py-2 bg-red-500 text-white rounded-lg hover:bg-red-600 transition-colors"
-                  >
-                    提交上报
-                  </button>
-                </div>
-              </div>
+                    <div className="bg-gray-50 rounded-lg p-3 mb-3">
+                      <div className="flex items-center gap-2 text-sm mb-2">
+                        <MapPin className="w-4 h-4 text-green-500" />
+                        <span className="text-gray-600">装货: {order.origin}</span>
+                      </div>
+                      <div className="flex items-center gap-2 text-sm">
+                        <MapPin className="w-4 h-4 text-red-500" />
+                        <span className="text-gray-600">卸货: {order.destination}</span>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-3 gap-4 mb-4 text-sm">
+                      <div>
+                        <p className="text-gray-500">重量</p>
+                        <p className="font-medium text-gray-800">{order.weight}kg</p>
+                      </div>
+                      <div>
+                        <p className="text-gray-500">温控</p>
+                        <p className="font-medium text-gray-800">
+                          {order.temperatureRequirement.minTemp}°C ~ {order.temperatureRequirement.maxTemp}°C
+                        </p>
+                      </div>
+                      <div>
+                        <p className="text-gray-500">运费</p>
+                        <p className="font-medium text-cyan-600">{formatMoney(order.estimatedCost)}</p>
+                      </div>
+                    </div>
+
+                    {order.status === 'assigned' && (
+                      <button
+                        onClick={() => handleAcceptOrder(order.id)}
+                        disabled={updatingOrderId === order.id}
+                        className={cn(
+                          'w-full py-2 rounded-lg font-medium transition-colors flex items-center justify-center gap-2',
+                          updatingOrderId === order.id
+                            ? 'bg-gray-100 text-gray-400 cursor-not-allowed'
+                            : 'bg-cyan-500 text-white hover:bg-cyan-600'
+                        )}
+                      >
+                        <QrCode className={cn('w-4 h-4', updatingOrderId === order.id && 'animate-spin')} />
+                        {updatingOrderId === order.id ? '处理中...' : '扫码接单'}
+                      </button>
+                    )}
+                    {order.status === 'in_transit' && (
+                      <button
+                        onClick={() => handleArrive(order.id)}
+                        disabled={updatingOrderId === order.id}
+                        className={cn(
+                          'w-full py-2 rounded-lg font-medium transition-colors flex items-center justify-center gap-2',
+                          updatingOrderId === order.id
+                            ? 'bg-gray-100 text-gray-400 cursor-not-allowed'
+                            : 'bg-orange-500 text-white hover:bg-orange-600'
+                        )}
+                      >
+                        <MapPin className={cn('w-4 h-4', updatingOrderId === order.id && 'animate-spin')} />
+                        {updatingOrderId === order.id ? '处理中...' : '确认到达'}
+                      </button>
+                    )}
+                    {order.status === 'arrived' && (
+                      <button
+                        onClick={() => handleSign(order.id)}
+                        disabled={updatingOrderId === order.id}
+                        className={cn(
+                          'w-full py-2 rounded-lg font-medium transition-colors flex items-center justify-center gap-2',
+                          updatingOrderId === order.id
+                            ? 'bg-gray-100 text-gray-400 cursor-not-allowed'
+                            : 'bg-green-500 text-white hover:bg-green-600'
+                        )}
+                      >
+                        <CheckCircle className={cn('w-4 h-4', updatingOrderId === order.id && 'animate-spin')} />
+                        {updatingOrderId === order.id ? '处理中...' : '确认签收'}
+                      </button>
+                    )}
+                    {order.status === 'signed' && (
+                      <div className="text-center py-2 text-green-600 font-medium">
+                        ✓ 已签收
+                      </div>
+                    )}
+                  </div>
+                ))
+              )}
             </div>
-          </div>
-        )}
+          )}
+        </div>
       </div>
     </Layout>
   );

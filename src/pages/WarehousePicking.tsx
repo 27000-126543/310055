@@ -1,5 +1,4 @@
 import { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
 import { Scan, Package, Thermometer, CheckCircle, Clock, MapPin } from 'lucide-react';
 import Layout from '@/components/Layout';
 import { api } from '@/utils/api';
@@ -8,24 +7,38 @@ import { cn } from '@/lib/utils';
 import type { Order } from '../../shared/types';
 
 export default function WarehousePicking() {
-  const navigate = useNavigate();
   const [loading, setLoading] = useState(true);
   const [orders, setOrders] = useState<Order[]>([]);
   const [scanningOrder, setScanningOrder] = useState<number | null>(null);
   const [precoolingProgress, setPrecoolingProgress] = useState<Record<number, number>>({});
 
+  const fetchOrders = async () => {
+    setLoading(true);
+    try {
+      const [pickingRes, precoolingRes] = await Promise.all([
+        api.get<Order[]>('/api/orders?status=picking'),
+        api.get<Order[]>('/api/orders?status=precooling'),
+      ]);
+      const pickingData = await pickingRes.json() || [];
+      const precoolingData = await precoolingRes.json() || [];
+      const allOrders = [...pickingData, ...precoolingData];
+      setOrders(allOrders);
+      
+      const initialProgress: Record<number, number> = {};
+      precoolingData.forEach(order => {
+        initialProgress[order.id] = Math.random() * 80 + 10;
+      });
+      setPrecoolingProgress(initialProgress);
+    } catch (error) {
+      console.error('Failed to fetch orders:', error);
+      alert('加载订单数据失败，请稍后重试');
+      setOrders([]);
+    } finally {
+      setLoading(false);
+    }
+  };
+
   useEffect(() => {
-    const fetchOrders = async () => {
-      setLoading(true);
-      try {
-        const res = await api.get<Order[]>('/api/orders?status=picking,precooling');
-        setOrders(await res.json());
-      } catch (error) {
-        console.error('Failed to fetch orders:', error);
-      } finally {
-        setLoading(false);
-      }
-    };
     fetchOrders();
 
     const interval = setInterval(() => {
@@ -48,27 +61,30 @@ export default function WarehousePicking() {
 
   const handleScan = async (orderId: number) => {
     setScanningOrder(orderId);
-    setTimeout(async () => {
-      try {
-        await api.patch(`/api/orders/${orderId}/status`, { status: 'precooling' });
-        setOrders((prev) =>
-          prev.map((o) => (o.id === orderId ? { ...o, status: 'precooling' as const } : o))
-        );
-        setPrecoolingProgress((prev) => ({ ...prev, [orderId]: 0 }));
-      } catch (error) {
-        console.error('Failed to update order status:', error);
-      } finally {
-        setScanningOrder(null);
-      }
-    }, 1500);
+    try {
+      await new Promise(resolve => setTimeout(resolve, 1500));
+      await api.put(`/api/orders/${orderId}/status`, { status: 'precooling' });
+      setOrders((prev) =>
+        prev.map((o) => (o.id === orderId ? { ...o, status: 'precooling' as const } : o))
+      );
+      setPrecoolingProgress((prev) => ({ ...prev, [orderId]: 0 }));
+      alert('拣货完成，已进入预冷阶段');
+    } catch (error) {
+      console.error('Failed to update order status:', error);
+      alert('操作失败，请稍后重试');
+    } finally {
+      setScanningOrder(null);
+    }
   };
 
   const handlePrecoolingComplete = async (orderId: number) => {
     try {
-      await api.patch(`/api/orders/${orderId}/status`, { status: 'outbound' });
+      await api.put(`/api/orders/${orderId}/status`, { status: 'outbound' });
       setOrders((prev) => prev.filter((o) => o.id !== orderId));
+      alert('预冷完成，订单已移至出库环节');
     } catch (error) {
       console.error('Failed to update order status:', error);
+      alert('操作失败，请稍后重试');
     }
   };
 
@@ -77,6 +93,12 @@ export default function WarehousePicking() {
       <div className="space-y-6">
         <div className="flex items-center justify-between">
           <h1 className="text-2xl font-bold text-gray-800">拣货任务</h1>
+          <button
+            onClick={fetchOrders}
+            className="px-4 py-2 text-cyan-600 hover:bg-cyan-50 rounded-lg transition-colors"
+          >
+            刷新
+          </button>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">

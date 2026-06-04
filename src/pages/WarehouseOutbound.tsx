@@ -12,43 +12,51 @@ export default function WarehouseOutbound() {
   const [scanningOrder, setScanningOrder] = useState<number | null>(null);
   const [showPrintModal, setShowPrintModal] = useState<Order | null>(null);
 
+  const fetchOrders = async () => {
+    setLoading(true);
+    try {
+      const res = await api.get<Order[]>('/api/orders?status=outbound');
+      const data = await res.json() || [];
+      setOrders(data);
+    } catch (error) {
+      console.error('Failed to fetch orders:', error);
+      alert('加载订单数据失败，请稍后重试');
+      setOrders([]);
+    } finally {
+      setLoading(false);
+    }
+  };
+
   useEffect(() => {
-    const fetchOrders = async () => {
-      setLoading(true);
-      try {
-        const res = await api.get<Order[]>('/api/orders?status=outbound');
-        setOrders(await res.json());
-      } catch (error) {
-        console.error('Failed to fetch orders:', error);
-      } finally {
-        setLoading(false);
-      }
-    };
     fetchOrders();
   }, []);
 
   const handleScanOutbound = async (orderId: number) => {
     setScanningOrder(orderId);
-    setTimeout(async () => {
-      try {
-        const order = orders.find((o) => o.id === orderId);
-        if (order) {
-          setShowPrintModal(order);
-        }
-      } finally {
-        setScanningOrder(null);
+    try {
+      await new Promise(resolve => setTimeout(resolve, 1500));
+      const order = orders.find((o) => o.id === orderId);
+      if (order) {
+        setShowPrintModal(order);
       }
-    }, 1500);
+    } catch (error) {
+      console.error('Scan failed:', error);
+      alert('扫码失败，请稍后重试');
+    } finally {
+      setScanningOrder(null);
+    }
   };
 
   const handleConfirmOutbound = async () => {
     if (!showPrintModal) return;
     try {
-      await api.patch(`/api/orders/${showPrintModal.id}/status`, { status: 'assigned' });
+      await api.put(`/api/orders/${showPrintModal.id}/status`, { status: 'assigned' });
       setOrders((prev) => prev.filter((o) => o.id !== showPrintModal.id));
       setShowPrintModal(null);
+      alert('出库确认成功，订单已进入待分配环节');
     } catch (error) {
       console.error('Failed to confirm outbound:', error);
+      alert('出库确认失败，请稍后重试');
     }
   };
 
@@ -57,6 +65,12 @@ export default function WarehouseOutbound() {
       <div className="space-y-6">
         <div className="flex items-center justify-between">
           <h1 className="text-2xl font-bold text-gray-800">出库操作</h1>
+          <button
+            onClick={fetchOrders}
+            className="px-4 py-2 text-cyan-600 hover:bg-cyan-50 rounded-lg transition-colors"
+          >
+            刷新
+          </button>
         </div>
 
         <div className="bg-white rounded-xl shadow-sm">

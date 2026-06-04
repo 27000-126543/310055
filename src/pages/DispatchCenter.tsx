@@ -1,79 +1,125 @@
-import { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { Truck, User, Package, GripVertical, CheckCircle, AlertCircle } from 'lucide-react';
+import { useState, useEffect, useMemo } from 'react';
+import { Truck, Users, MapPin, Clock, Package, CheckCircle, X, Search, Filter } from 'lucide-react';
 import Layout from '@/components/Layout';
 import { api } from '@/utils/api';
 import { formatDateTime, formatMoney, formatOrderStatus, getStatusColor } from '@/utils/format';
 import { cn } from '@/lib/utils';
-import type { Order, Vehicle, Driver } from '../../shared/types';
+import type { Order, Driver, Vehicle } from '../../shared/types';
+
+type Tab = 'orders' | 'drivers' | 'vehicles';
 
 export default function DispatchCenter() {
-  const navigate = useNavigate();
+  const [activeTab, setActiveTab] = useState<Tab>('orders');
   const [loading, setLoading] = useState(true);
   const [orders, setOrders] = useState<Order[]>([]);
-  const [vehicles, setVehicles] = useState<Vehicle[]>([]);
   const [drivers, setDrivers] = useState<Driver[]>([]);
-  const [draggedOrder, setDraggedOrder] = useState<Order | null>(null);
+  const [vehicles, setVehicles] = useState<Vehicle[]>([]);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [selectedDriver, setSelectedDriver] = useState<Driver | null>(null);
   const [selectedVehicle, setSelectedVehicle] = useState<Vehicle | null>(null);
+  const [showAssignModal, setShowAssignModal] = useState(false);
+  const [assigningOrder, setAssigningOrder] = useState<Order | null>(null);
+  const [submitting, setSubmitting] = useState(false);
 
-  useEffect(() => {
-    const fetchData = async () => {
-      setLoading(true);
-      try {
-        const [ordersRes, vehiclesRes, driversRes] = await Promise.all([
-          api.get<Order[]>('/api/orders?status=outbound,assigned'),
-          api.get<Vehicle[]>('/api/inventory/vehicles'),
-          api.get<Driver[]>('/api/inventory/drivers'),
-        ]);
-        setOrders(await ordersRes.json());
-        setVehicles(await vehiclesRes.json());
-        setDrivers(await driversRes.json());
-      } catch (error) {
-        console.error('Failed to fetch data:', error);
-      } finally {
-        setLoading(false);
-      }
-    };
-    fetchData();
-  }, []);
-
-  const pendingOrders = orders.filter((o) => o.status === 'outbound');
-  const assignedOrders = orders.filter((o) => o.status === 'assigned');
-  const availableVehicles = vehicles.filter((v) => v.status === 'idle');
-  const availableDrivers = drivers.filter((d) => d.status === 'idle');
-
-  const handleDragStart = (order: Order) => {
-    setDraggedOrder(order);
-  };
-
-  const handleDragOver = (e: React.DragEvent) => {
-    e.preventDefault();
-  };
-
-  const handleDrop = async (vehicle: Vehicle, driver: Driver) => {
-    if (!draggedOrder) return;
+  const fetchData = async () => {
+    setLoading(true);
     try {
-      await api.patch(`/api/orders/${draggedOrder.id}/assign`, {
-        vehicleId: vehicle.id,
-        driverId: driver.id,
-      });
-      setOrders((prev) =>
-        prev.map((o) =>
-          o.id === draggedOrder.id
-            ? { ...o, status: 'assigned', vehicleId: vehicle.id, vehiclePlate: vehicle.plateNo, driverId: driver.id, driverName: driver.name }
-            : o
-        )
-      );
+      const [ordersRes, driversRes, vehiclesRes] = await Promise.all([
+        api.get<Order[]>('/api/orders?status=confirmed'),
+        api.get<Driver[]>('/api/dispatch/drivers'),
+        api.get<Vehicle[]>('/api/dispatch/vehicles'),
+      ]);
+      const ordersData = await ordersRes.json() || [];
+      const driversData = await driversRes.json() || [];
+      const vehiclesData = await vehiclesRes.json() || [];
+      setOrders(ordersData);
+      setDrivers(driversData);
+      setVehicles(vehiclesData);
     } catch (error) {
-      console.error('Failed to assign order:', error);
+      console.error('Failed to fetch data:', error);
+      alert('加载数据失败，请稍后重试');
+      setOrders([]);
+      setDrivers([]);
+      setVehicles([]);
     } finally {
-      setDraggedOrder(null);
+      setLoading(false);
     }
   };
 
-  const handleBatchAssign = async () => {
-    alert('批量分配功能');
+  useEffect(() => {
+    fetchData();
+  }, []);
+
+  const availableDrivers = drivers.filter((d) => d.status === 'available');
+  const availableVehicles = vehicles.filter((v) => v.status === 'available');
+
+  const stats = useMemo(() => ({
+    pendingOrders: orders.length,
+    availableDrivers: availableDrivers.length,
+    availableVehicles: availableVehicles.length,
+    inTransit: orders.length,
+  }), [orders, availableDrivers, availableVehicles]);
+
+  const filteredOrders = orders.filter(order => 
+    !searchQuery || 
+    order.orderNo.toLowerCase().includes(searchQuery.toLowerCase()) ||
+    order.destination.toLowerCase().includes(searchQuery.toLowerCase())
+  );
+
+  const filteredDrivers = drivers.filter(driver =>
+    !searchQuery ||
+    driver.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
+    driver.phone.includes(searchQuery)
+  );
+
+  const filteredVehicles = vehicles.filter(vehicle =>
+    !searchQuery ||
+    vehicle.plateNumber.toLowerCase().includes(searchQuery.toLowerCase()) ||
+    vehicle.type.toLowerCase().includes(searchQuery.toLowerCase())
+  );
+
+  const handleAssign = (order: Order) => {
+    setAssigningOrder(order);
+    setSelectedDriver(null);
+    setSelectedVehicle(null);
+    setShowAssignModal(true);
   };
+
+  const handleConfirmAssign = async () => {
+    if (!assigningOrder || !selectedDriver || !selectedVehicle || submitting) return;
+    setSubmitting(true);
+    try {
+      await api.put(`/api/orders/${assigningOrder.id}/assign`, {
+        driverId: selectedDriver.id,
+        vehicleId: selectedVehicle.id,
+      });
+      setOrders((prev) => prev.filter((o) => o.id !== assigningOrder.id));
+      setDrivers((prev) =>
+        prev.map((d) => (d.id === selectedDriver.id ? { ...d, status: 'on_duty' as const } : d))
+      );
+      setVehicles((prev) =>
+        prev.map((v) => (v.id === selectedVehicle.id ? { ...v, status: 'in_use' as const } : v))
+      );
+      setShowAssignModal(false);
+      setAssigningOrder(null);
+      alert('分配成功');
+    } catch (error) {
+      console.error('Failed to assign:', error);
+      alert('分配失败，请稍后重试');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleBatchAssign = () => {
+    alert('智能调度功能开发中...');
+  };
+
+  const tabs = [
+    { id: 'orders' as Tab, label: '待分配订单', count: orders.length, icon: Package },
+    { id: 'drivers' as Tab, label: '司机管理', count: drivers.length, icon: Users },
+    { id: 'vehicles' as Tab, label: '车辆管理', count: vehicles.length, icon: Truck },
+  ];
 
   return (
     <Layout>
@@ -81,176 +127,375 @@ export default function DispatchCenter() {
         <div className="flex items-center justify-between">
           <h1 className="text-2xl font-bold text-gray-800">调度中心</h1>
           <button
-            onClick={handleBatchAssign}
-            className="flex items-center gap-2 px-4 py-2 bg-cyan-500 text-white rounded-lg hover:bg-cyan-600 transition-colors"
+            onClick={fetchData}
+            className="px-4 py-2 text-cyan-600 hover:bg-cyan-50 rounded-lg transition-colors"
           >
-            <CheckCircle className="w-4 h-4" />
-            批量分配
+            刷新
           </button>
         </div>
 
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          <div className="bg-white rounded-xl shadow-sm">
-            <div className="p-4 border-b border-gray-100">
-              <div className="flex items-center justify-between">
-                <h3 className="text-lg font-semibold text-gray-800">待分配订单</h3>
-                <span className="px-2 py-1 text-xs font-medium rounded-full bg-orange-100 text-orange-800">
-                  {pendingOrders.length} 个
-                </span>
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+          <div className="bg-white rounded-xl p-4 shadow-sm">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-lg bg-orange-100 flex items-center justify-center">
+                <Package className="w-5 h-5 text-orange-600" />
               </div>
-            </div>
-            <div className="divide-y divide-gray-100 max-h-[600px] overflow-y-auto">
-              {loading ? (
-                Array.from({ length: 3 }).map((_, i) => (
-                  <div key={i} className="p-4 animate-pulse">
-                    <div className="h-4 bg-gray-200 rounded w-32 mb-2" />
-                    <div className="h-3 bg-gray-200 rounded w-24" />
-                  </div>
-                ))
-              ) : pendingOrders.length === 0 ? (
-                <div className="p-8 text-center text-gray-500">暂无待分配订单</div>
-              ) : (
-                pendingOrders.map((order) => (
-                  <div
-                    key={order.id}
-                    draggable
-                    onDragStart={() => handleDragStart(order)}
-                    className="p-4 hover:bg-gray-50 cursor-move"
-                  >
-                    <div className="flex items-start gap-3">
-                      <GripVertical className="w-4 h-4 text-gray-400 mt-1" />
-                      <div className="flex-1">
-                        <div className="flex items-center justify-between mb-2">
-                          <p className="font-medium text-gray-800">{order.orderNo}</p>
-                          <span className={cn('px-2 py-1 text-xs font-medium rounded-full', getStatusColor(order.status))}>
-                            {formatOrderStatus(order.status)}
-                          </span>
-                        </div>
-                        <p className="text-sm text-gray-500 mb-2">{order.productName}</p>
-                        <div className="grid grid-cols-2 gap-2 text-sm">
-                          <div className="flex items-center gap-1 text-gray-500">
-                            <Package className="w-3 h-3" />
-                            <span>{order.weight}kg</span>
-                          </div>
-                          <div className="flex items-center gap-1 text-gray-500">
-                            <Truck className="w-3 h-3" />
-                            <span>{order.origin} → {order.destination}</span>
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                ))
-              )}
+              <div>
+                <p className="text-sm text-gray-500">待分配订单</p>
+                <p className="text-xl font-bold text-gray-800">{stats.pendingOrders}</p>
+              </div>
             </div>
           </div>
-
-          <div className="bg-white rounded-xl shadow-sm">
-            <div className="p-4 border-b border-gray-100">
-              <h3 className="text-lg font-semibold text-gray-800">可用车辆</h3>
-            </div>
-            <div className="divide-y divide-gray-100 max-h-[600px] overflow-y-auto">
-              {availableVehicles.length === 0 ? (
-                <div className="p-8 text-center text-gray-500">暂无可用车辆</div>
-              ) : (
-                availableVehicles.map((vehicle) => (
-                  <div
-                    key={vehicle.id}
-                    onClick={() => setSelectedVehicle(vehicle)}
-                    onDragOver={handleDragOver}
-                    onDrop={() => {
-                      const driver = availableDrivers.find((d) => !d.currentOrderId);
-                      if (driver) handleDrop(vehicle, driver);
-                    }}
-                    className={cn(
-                      'p-4 hover:bg-gray-50 cursor-pointer transition-colors',
-                      selectedVehicle?.id === vehicle.id && 'bg-cyan-50 border-l-4 border-cyan-500',
-                      draggedOrder && 'ring-2 ring-cyan-300 ring-inset'
-                    )}
-                  >
-                    <div className="flex items-center gap-3 mb-2">
-                      <div className="w-10 h-10 bg-cyan-50 rounded-lg flex items-center justify-center">
-                        <Truck className="w-5 h-5 text-cyan-600" />
-                      </div>
-                      <div>
-                        <p className="font-medium text-gray-800">{vehicle.plateNo}</p>
-                        <p className="text-sm text-gray-500">{vehicle.type} · {vehicle.capacity}吨</p>
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-2 text-sm">
-                      <span className={cn(
-                        'px-2 py-0.5 text-xs rounded-full',
-                        vehicle.tempZone === 'frozen' ? 'bg-blue-100 text-blue-800' :
-                        vehicle.tempZone === 'refrigerated' ? 'bg-cyan-100 text-cyan-800' :
-                        vehicle.tempZone === 'dual' ? 'bg-purple-100 text-purple-800' :
-                        'bg-gray-100 text-gray-800'
-                      )}>
-                        {vehicle.tempZone === 'dual' ? '双温区' : vehicle.tempZone === 'frozen' ? '冷冻' : vehicle.tempZone === 'refrigerated' ? '冷藏' : '常温'}
-                      </span>
-                      <span className="px-2 py-0.5 text-xs rounded-full bg-green-100 text-green-800">
-                        {vehicle.status === 'idle' ? '空闲' : '运输中'}
-                      </span>
-                    </div>
-                  </div>
-                ))
-              )}
+          <div className="bg-white rounded-xl p-4 shadow-sm">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-lg bg-green-100 flex items-center justify-center">
+                <Users className="w-5 h-5 text-green-600" />
+              </div>
+              <div>
+                <p className="text-sm text-gray-500">可用司机</p>
+                <p className="text-xl font-bold text-gray-800">{stats.availableDrivers}</p>
+              </div>
             </div>
           </div>
-
-          <div className="space-y-6">
-            <div className="bg-white rounded-xl shadow-sm">
-              <div className="p-4 border-b border-gray-100">
-                <h3 className="text-lg font-semibold text-gray-800">可用司机</h3>
+          <div className="bg-white rounded-xl p-4 shadow-sm">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-lg bg-blue-100 flex items-center justify-center">
+                <Truck className="w-5 h-5 text-blue-600" />
               </div>
-              <div className="divide-y divide-gray-100 max-h-[280px] overflow-y-auto">
-                {availableDrivers.length === 0 ? (
-                  <div className="p-8 text-center text-gray-500">暂无可用司机</div>
-                ) : (
-                  availableDrivers.map((driver) => (
-                    <div key={driver.id} className="p-4">
-                      <div className="flex items-center gap-3">
-                        <div className="w-10 h-10 bg-green-50 rounded-full flex items-center justify-center">
-                          <User className="w-5 h-5 text-green-600" />
-                        </div>
-                        <div>
-                          <p className="font-medium text-gray-800">{driver.name}</p>
-                          <p className="text-sm text-gray-500">{driver.phone}</p>
-                        </div>
-                        <span className="ml-auto px-2 py-0.5 text-xs rounded-full bg-green-100 text-green-800">
-                          空闲
-                        </span>
-                      </div>
-                    </div>
-                  ))
-                )}
+              <div>
+                <p className="text-sm text-gray-500">可用车辆</p>
+                <p className="text-xl font-bold text-gray-800">{stats.availableVehicles}</p>
               </div>
             </div>
-
-            <div className="bg-white rounded-xl shadow-sm">
-              <div className="p-4 border-b border-gray-100">
-                <h3 className="text-lg font-semibold text-gray-800">已分配订单</h3>
+          </div>
+          <div className="bg-white rounded-xl p-4 shadow-sm">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-lg bg-cyan-100 flex items-center justify-center">
+                <Clock className="w-5 h-5 text-cyan-600" />
               </div>
-              <div className="divide-y divide-gray-100 max-h-[280px] overflow-y-auto">
-                {assignedOrders.length === 0 ? (
-                  <div className="p-8 text-center text-gray-500">暂无已分配订单</div>
-                ) : (
-                  assignedOrders.map((order) => (
-                    <div key={order.id} className="p-4 hover:bg-gray-50 cursor-pointer" onClick={() => navigate(`/orders/${order.id}`)}>
-                      <div className="flex items-center justify-between mb-2">
-                        <p className="font-medium text-gray-800">{order.orderNo}</p>
-                        <span className="px-2 py-1 text-xs font-medium rounded-full bg-blue-100 text-blue-800">
-                          {formatOrderStatus(order.status)}
-                        </span>
-                      </div>
-                      <p className="text-sm text-gray-500 mb-1">{order.vehiclePlate} · {order.driverName}</p>
-                      <p className="text-sm text-gray-500">{order.origin} → {order.destination}</p>
-                    </div>
-                  ))
-                )}
+              <div>
+                <p className="text-sm text-gray-500">运输中</p>
+                <p className="text-xl font-bold text-gray-800">{stats.inTransit}</p>
               </div>
             </div>
           </div>
         </div>
+
+        <div className="bg-white rounded-xl shadow-sm">
+          <div className="flex items-center justify-between p-4 border-b border-gray-100">
+            <div className="flex gap-2">
+              {tabs.map((tab) => (
+                <button
+                  key={tab.id}
+                  onClick={() => setActiveTab(tab.id)}
+                  className={cn(
+                    'flex items-center gap-2 px-4 py-2 rounded-lg font-medium transition-colors',
+                    activeTab === tab.id
+                      ? 'bg-cyan-500 text-white'
+                      : 'text-gray-600 hover:bg-gray-100'
+                  )}
+                >
+                  <tab.icon className="w-4 h-4" />
+                  {tab.label}
+                  <span
+                    className={cn(
+                      'px-2 py-0.5 text-xs rounded-full',
+                      activeTab === tab.id ? 'bg-white/20' : 'bg-gray-200'
+                    )}
+                  >
+                    {tab.count}
+                  </span>
+                </button>
+              ))}
+            </div>
+            <div className="flex items-center gap-2">
+              <div className="relative">
+                <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
+                <input
+                  type="text"
+                  placeholder="搜索..."
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  className="pl-9 pr-4 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-cyan-500/20 focus:border-cyan-500"
+                />
+              </div>
+              {activeTab === 'orders' && (
+                <button
+                  onClick={handleBatchAssign}
+                  className="px-4 py-2 bg-gradient-to-r from-cyan-500 to-blue-600 text-white rounded-lg font-medium hover:opacity-90 transition-opacity flex items-center gap-2"
+                >
+                  <Filter className="w-4 h-4" />
+                  智能调度
+                </button>
+              )}
+            </div>
+          </div>
+
+          {loading ? (
+            <div className="p-8">
+              {Array.from({ length: 5 }).map((_, i) => (
+                <div key={i} className="animate-pulse mb-4">
+                  <div className="h-4 bg-gray-200 rounded w-32 mb-2" />
+                  <div className="h-3 bg-gray-200 rounded w-48" />
+                </div>
+              ))}
+            </div>
+          ) : activeTab === 'orders' ? (
+            <div className="divide-y divide-gray-100">
+              {filteredOrders.length === 0 ? (
+                <div className="p-8 text-center text-gray-500">暂无待分配订单</div>
+              ) : (
+                filteredOrders.map((order) => (
+                  <div key={order.id} className="p-4 hover:bg-gray-50">
+                    <div className="flex items-start justify-between mb-3">
+                      <div>
+                        <p className="font-medium text-gray-800">{order.orderNo}</p>
+                        <p className="text-sm text-gray-500">{order.productName}</p>
+                      </div>
+                      <span className={cn('px-2 py-1 text-xs font-medium rounded-full', getStatusColor(order.status))}>
+                        {formatOrderStatus(order.status)}
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-4 gap-4 mb-4 text-sm">
+                      <div>
+                        <p className="text-gray-500">运输路线</p>
+                        <p className="font-medium text-gray-800 flex items-center gap-1">
+                          <MapPin className="w-3 h-3" />
+                          {order.origin} → {order.destination}
+                        </p>
+                      </div>
+                      <div>
+                        <p className="text-gray-500">重量/体积</p>
+                        <p className="font-medium text-gray-800">{order.weight}kg / {order.volume}m³</p>
+                      </div>
+                      <div>
+                        <p className="text-gray-500">温控要求</p>
+                        <p className="font-medium text-gray-800">
+                          {order.temperatureRequirement.minTemp}°C ~ {order.temperatureRequirement.maxTemp}°C
+                        </p>
+                      </div>
+                      <div>
+                        <p className="text-gray-500">预估运费</p>
+                        <p className="font-medium text-cyan-600">{formatMoney(order.estimatedCost)}</p>
+                      </div>
+                    </div>
+                    <button
+                      onClick={() => handleAssign(order)}
+                      className="px-4 py-2 bg-cyan-500 text-white rounded-lg font-medium hover:bg-cyan-600 transition-colors flex items-center gap-2"
+                    >
+                      <CheckCircle className="w-4 h-4" />
+                      分配订单
+                    </button>
+                  </div>
+                ))
+              )}
+            </div>
+          ) : activeTab === 'drivers' ? (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 p-4">
+              {filteredDrivers.length === 0 ? (
+                <div className="col-span-full p-8 text-center text-gray-500">暂无司机数据</div>
+              ) : (
+                filteredDrivers.map((driver) => (
+                  <div key={driver.id} className="border border-gray-100 rounded-xl p-4 hover:border-cyan-200 transition-colors">
+                    <div className="flex items-center gap-3 mb-3">
+                      <div className="w-12 h-12 rounded-full bg-gradient-to-br from-cyan-500 to-blue-600 flex items-center justify-center text-white font-bold text-lg">
+                        {driver.name.charAt(0)}
+                      </div>
+                      <div>
+                        <p className="font-medium text-gray-800">{driver.name}</p>
+                        <p className="text-sm text-gray-500">{driver.phone}</p>
+                      </div>
+                      <span
+                        className={cn(
+                          'ml-auto px-2 py-1 text-xs font-medium rounded-full',
+                          driver.status === 'available'
+                            ? 'bg-green-100 text-green-800'
+                            : driver.status === 'on_duty'
+                            ? 'bg-blue-100 text-blue-800'
+                            : 'bg-gray-100 text-gray-800'
+                        )}
+                      >
+                        {driver.status === 'available' ? '空闲' : driver.status === 'on_duty' ? '运输中' : '休息'}
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2 text-sm">
+                      <div>
+                        <p className="text-gray-500">驾照</p>
+                        <p className="font-medium text-gray-800">{driver.licenseType}</p>
+                      </div>
+                      <div>
+                        <p className="text-gray-500">评分</p>
+                        <p className="font-medium text-yellow-600">★ {driver.rating}</p>
+                      </div>
+                      <div>
+                        <p className="text-gray-500">总运单</p>
+                        <p className="font-medium text-gray-800">{driver.totalOrders}单</p>
+                      </div>
+                      <div>
+                        <p className="text-gray-500">所属车队</p>
+                        <p className="font-medium text-gray-800">{driver.fleet || '-'}</p>
+                      </div>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 p-4">
+              {filteredVehicles.length === 0 ? (
+                <div className="col-span-full p-8 text-center text-gray-500">暂无车辆数据</div>
+              ) : (
+                filteredVehicles.map((vehicle) => (
+                  <div key={vehicle.id} className="border border-gray-100 rounded-xl p-4 hover:border-cyan-200 transition-colors">
+                    <div className="flex items-center justify-between mb-3">
+                      <div>
+                        <p className="font-medium text-gray-800">{vehicle.plateNumber}</p>
+                        <p className="text-sm text-gray-500">{vehicle.type}</p>
+                      </div>
+                      <span
+                        className={cn(
+                          'px-2 py-1 text-xs font-medium rounded-full',
+                          vehicle.status === 'available'
+                            ? 'bg-green-100 text-green-800'
+                            : vehicle.status === 'in_use'
+                            ? 'bg-blue-100 text-blue-800'
+                            : 'bg-orange-100 text-orange-800'
+                        )}
+                      >
+                        {vehicle.status === 'available' ? '空闲' : vehicle.status === 'in_use' ? '使用中' : '维护中'}
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2 text-sm">
+                      <div>
+                        <p className="text-gray-500">载重</p>
+                        <p className="font-medium text-gray-800">{vehicle.payload}吨</p>
+                      </div>
+                      <div>
+                        <p className="text-gray-500">容积</p>
+                        <p className="font-medium text-gray-800">{vehicle.volume}m³</p>
+                      </div>
+                      <div>
+                        <p className="text-gray-500">温区</p>
+                        <p className="font-medium text-gray-800">{vehicle.tempRange}</p>
+                      </div>
+                      <div>
+                        <p className="text-gray-500">里程</p>
+                        <p className="font-medium text-gray-800">{vehicle.mileage.toLocaleString()}km</p>
+                      </div>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          )}
+        </div>
+
+        {showAssignModal && assigningOrder && (
+          <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
+            <div className="bg-white rounded-2xl w-full max-w-2xl mx-4 overflow-hidden">
+              <div className="p-6 border-b border-gray-100 flex items-center justify-between">
+                <h3 className="text-lg font-semibold text-gray-800">分配订单</h3>
+                <button
+                  onClick={() => setShowAssignModal(false)}
+                  className="p-1 hover:bg-gray-100 rounded-lg transition-colors"
+                >
+                  <X className="w-5 h-5 text-gray-500" />
+                </button>
+              </div>
+              <div className="p-6 space-y-6">
+                <div className="bg-gray-50 rounded-xl p-4">
+                  <p className="text-sm text-gray-500 mb-1">订单信息</p>
+                  <p className="font-medium text-gray-800">
+                    {assigningOrder.orderNo} - {assigningOrder.productName}
+                  </p>
+                  <p className="text-sm text-gray-600 mt-1">
+                    {assigningOrder.origin} → {assigningOrder.destination} | {assigningOrder.weight}kg
+                  </p>
+                </div>
+
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-2">选择司机</label>
+                  <div className="grid grid-cols-2 gap-3">
+                    {availableDrivers.length === 0 ? (
+                      <div className="col-span-2 p-4 text-center text-gray-500 text-sm bg-gray-50 rounded-lg">
+                        暂无可用司机
+                      </div>
+                    ) : (
+                      availableDrivers.map((driver) => (
+                        <button
+                          key={driver.id}
+                          onClick={() => setSelectedDriver(driver)}
+                          className={cn(
+                            'p-3 rounded-lg border-2 text-left transition-all',
+                            selectedDriver?.id === driver.id
+                              ? 'border-cyan-500 bg-cyan-50'
+                              : 'border-gray-200 hover:border-cyan-300'
+                          )}
+                        >
+                          <p className="font-medium text-gray-800">{driver.name}</p>
+                          <p className="text-sm text-gray-500">{driver.phone}</p>
+                          <p className="text-xs text-gray-400 mt-1">驾照: {driver.licenseType} | 评分: {driver.rating}</p>
+                        </button>
+                      ))
+                    )}
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-2">选择车辆</label>
+                  <div className="grid grid-cols-2 gap-3">
+                    {availableVehicles.length === 0 ? (
+                      <div className="col-span-2 p-4 text-center text-gray-500 text-sm bg-gray-50 rounded-lg">
+                        暂无可用车辆
+                      </div>
+                    ) : (
+                      availableVehicles.map((vehicle) => (
+                        <button
+                          key={vehicle.id}
+                          onClick={() => setSelectedVehicle(vehicle)}
+                          className={cn(
+                            'p-3 rounded-lg border-2 text-left transition-all',
+                            selectedVehicle?.id === vehicle.id
+                              ? 'border-cyan-500 bg-cyan-50'
+                              : 'border-gray-200 hover:border-cyan-300'
+                          )}
+                        >
+                          <p className="font-medium text-gray-800">{vehicle.plateNumber}</p>
+                          <p className="text-sm text-gray-500">{vehicle.type}</p>
+                          <p className="text-xs text-gray-400 mt-1">
+                            载重: {vehicle.payload}吨 | 温区: {vehicle.tempRange}
+                          </p>
+                        </button>
+                      ))
+                    )}
+                  </div>
+                </div>
+
+                <div className="flex gap-3 pt-4">
+                  <button
+                    onClick={() => setShowAssignModal(false)}
+                    className="flex-1 py-2 border border-gray-200 rounded-lg text-gray-600 hover:bg-gray-50 transition-colors"
+                  >
+                    取消
+                  </button>
+                  <button
+                    onClick={handleConfirmAssign}
+                    disabled={!selectedDriver || !selectedVehicle || submitting}
+                    className={cn(
+                      'flex-1 py-2 rounded-lg font-medium transition-colors flex items-center justify-center gap-2',
+                      selectedDriver && selectedVehicle && !submitting
+                        ? 'bg-cyan-500 text-white hover:bg-cyan-600'
+                        : 'bg-gray-100 text-gray-400 cursor-not-allowed'
+                    )}
+                  >
+                    <CheckCircle className="w-4 h-4" />
+                    {submitting ? '分配中...' : '确认分配'}
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
     </Layout>
   );
