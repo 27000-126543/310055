@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Search, Filter, Plus, ChevronLeft, ChevronRight, Calendar } from 'lucide-react';
 import Layout from '@/components/Layout';
@@ -21,40 +21,48 @@ export default function OrderList() {
   const navigate = useNavigate();
   const { user } = useAuthStore();
   const [loading, setLoading] = useState(true);
-  const [orders, setOrders] = useState<Order[]>([]);
+  const [allOrders, setAllOrders] = useState<Order[]>([]);
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState<OrderStatus | 'all'>('all');
   const [dateRange, setDateRange] = useState('');
   const [page, setPage] = useState(1);
-  const [total, setTotal] = useState(0);
   const pageSize = 10;
 
   useEffect(() => {
     const fetchOrders = async () => {
       setLoading(true);
       try {
-        const params: Record<string, string> = {
-          page: page.toString(),
-          pageSize: pageSize.toString(),
-        };
-        if (search) params.search = search;
+        const params: Record<string, string> = {};
         if (status !== 'all') params.status = status;
-        if (dateRange) params.date = dateRange;
 
-        const res = await api.get<{ data: Order[]; total: number }>(`/api/orders?${new URLSearchParams(params)}`);
-        const data = await res.json();
-        setOrders(data.data || []);
-        setTotal(data.total || 0);
+        const res = await api.get<Order[]>(`/api/orders?${new URLSearchParams(params)}`);
+        const data = await res.json() || [];
+        setAllOrders(data);
+        setPage(1);
       } catch (error) {
         console.error('Failed to fetch orders:', error);
+        alert('加载订单列表失败，请稍后重试');
+        setAllOrders([]);
       } finally {
         setLoading(false);
       }
     };
     fetchOrders();
-  }, [search, status, dateRange, page]);
+  }, [status]);
 
+  const filteredOrders = useMemo(() => {
+    return allOrders.filter(order => {
+      const matchesSearch = !search || 
+        order.orderNo.toLowerCase().includes(search.toLowerCase()) ||
+        order.productName.toLowerCase().includes(search.toLowerCase());
+      const matchesDate = !dateRange || order.createdAt.startsWith(dateRange);
+      return matchesSearch && matchesDate;
+    });
+  }, [allOrders, search, dateRange]);
+
+  const total = filteredOrders.length;
   const totalPages = Math.ceil(total / pageSize);
+  const paginatedOrders = filteredOrders.slice((page - 1) * pageSize, page * pageSize);
 
   const canCreateOrder = user?.role === 'customer' || user?.role === 'dispatcher';
 
@@ -83,7 +91,10 @@ export default function OrderList() {
                   type="text"
                   placeholder="搜索订单号、货物名称..."
                   value={search}
-                  onChange={(e) => setSearch(e.target.value)}
+                  onChange={(e) => {
+                    setSearch(e.target.value);
+                    setPage(1);
+                  }}
                   className="w-full pl-10 pr-4 py-2 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-cyan-200 focus:border-cyan-400"
                 />
               </div>
@@ -107,7 +118,10 @@ export default function OrderList() {
               <input
                 type="date"
                 value={dateRange}
-                onChange={(e) => setDateRange(e.target.value)}
+                onChange={(e) => {
+                  setDateRange(e.target.value);
+                  setPage(1);
+                }}
                 className="px-3 py-2 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-cyan-200 focus:border-cyan-400"
               />
             </div>
@@ -139,14 +153,14 @@ export default function OrderList() {
                       ))}
                     </tr>
                   ))
-                ) : orders.length === 0 ? (
+                ) : paginatedOrders.length === 0 ? (
                   <tr>
                     <td colSpan={7} className="px-6 py-12 text-center text-gray-500">
                       暂无订单数据
                     </td>
                   </tr>
                 ) : (
-                  orders.map((order) => (
+                  paginatedOrders.map((order) => (
                     <tr
                       key={order.id}
                       className="hover:bg-gray-50 cursor-pointer transition-colors"

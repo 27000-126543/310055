@@ -9,7 +9,7 @@ interface ApiResponse<T = unknown> extends Response {
 }
 
 class ApiClient {
-  private baseUrl = '';
+  private baseUrl = 'http://localhost:3001';
 
   private getToken(): string | null {
     return useAuthStore.getState().token;

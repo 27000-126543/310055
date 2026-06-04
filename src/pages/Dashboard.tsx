@@ -29,7 +29,7 @@ import { useAuthStore } from '@/store/auth';
 import { api } from '@/utils/api';
 import { formatMoney } from '@/utils/format';
 import { cn } from '@/lib/utils';
-import type { DashboardStats, Order, Alert, UserRole } from '../../shared/types';
+import type { DashboardStats, Order, Alert, UserRole, OrderStatus } from '../../shared/types';
 
 const orderTrendData = [
   { name: '周一', 订单: 24, 完成: 20 },
@@ -121,19 +121,63 @@ export default function Dashboard() {
   const [recentOrders, setRecentOrders] = useState<Order[]>([]);
   const [alerts, setAlerts] = useState<Alert[]>([]);
 
+  const calculateStats = (orders: Order[], alerts: Alert[]): DashboardStats => {
+    const today = new Date().toISOString().split('T')[0];
+    const todayOrders = orders.filter(o => o.createdAt.startsWith(today));
+    const inTransitOrders = orders.filter(o => o.status === 'in_transit');
+    const activeAlerts = alerts.filter(a => !a.acknowledged);
+    const pendingStatuses: OrderStatus[] = ['pending', 'confirmed', 'picking', 'precooling', 'outbound', 'assigned'];
+    const pendingTasks = orders.filter(o => pendingStatuses.includes(o.status));
+    const completedOrders = orders.filter(o => o.status === 'completed' || o.status === 'signed');
+    const onTimeOrders = completedOrders.filter(o => {
+      if (!o.actualArrival || !o.estimatedArrival) return true;
+      return new Date(o.actualArrival) <= new Date(o.estimatedArrival);
+    });
+    const thisMonth = new Date().getMonth();
+    const thisYear = new Date().getFullYear();
+    const monthlyOrders = orders.filter(o => {
+      const date = new Date(o.createdAt);
+      return date.getMonth() === thisMonth && date.getFullYear() === thisYear;
+    });
+    const monthlyRevenue = monthlyOrders.reduce((sum, o) => sum + o.freight, 0);
+    const onTimeRate = completedOrders.length > 0 
+      ? parseFloat(((onTimeOrders.length / completedOrders.length) * 100).toFixed(1)) 
+      : 100;
+    const overTempAlerts = alerts.filter(a => a.type === 'temperature_high' || a.type === 'temperature_low');
+    const overTempRate = orders.length > 0 
+      ? parseFloat(((overTempAlerts.length / Math.max(orders.length, 1)) * 100).toFixed(1)) 
+      : 0;
+
+    return {
+      todayOrders: todayOrders.length,
+      inTransitVehicles: inTransitOrders.length,
+      activeAlerts: activeAlerts.length,
+      pendingTasks: pendingTasks.length,
+      monthlyRevenue,
+      onTimeRate,
+      overTempRate,
+      customerSatisfaction: 98.5,
+    };
+  };
+
   useEffect(() => {
     const fetchData = async () => {
       try {
         const [ordersRes, alertsRes] = await Promise.all([
-          api.get<Order[]>('/api/orders?limit=5'),
-          api.get<Alert[]>('/api/alerts?limit=5'),
+          api.get<Order[]>('/api/orders'),
+          api.get<Alert[]>('/api/alerts'),
         ]);
-        setRecentOrders(await ordersRes.json() || []);
-        setAlerts(await alertsRes.json() || []);
+        const ordersData = await ordersRes.json() || [];
+        const alertsData = await alertsRes.json() || [];
+        setRecentOrders(ordersData.slice(0, 5));
+        setAlerts(alertsData);
+        setStats(calculateStats(ordersData, alertsData));
       } catch (error) {
         console.error('Failed to fetch dashboard data:', error);
+        alert('加载数据失败，请稍后重试');
         setRecentOrders([]);
         setAlerts([]);
+        setStats(null);
       } finally {
         setLoading(false);
       }
@@ -154,18 +198,18 @@ export default function Dashboard() {
     return value.toString();
   };
 
-  const mockStats: DashboardStats = {
-    todayOrders: 12,
-    inTransitVehicles: 8,
-    activeAlerts: 3,
-    pendingTasks: 5,
-    monthlyRevenue: 128500,
-    onTimeRate: 95.2,
-    overTempRate: 2.3,
-    customerSatisfaction: 98.5,
+  const defaultStats: DashboardStats = {
+    todayOrders: 0,
+    inTransitVehicles: 0,
+    activeAlerts: 0,
+    pendingTasks: 0,
+    monthlyRevenue: 0,
+    onTimeRate: 0,
+    overTempRate: 0,
+    customerSatisfaction: 0,
   };
 
-  const displayStats = stats || mockStats;
+  const displayStats = stats || defaultStats;
 
   return (
     <div className="space-y-6 fade-in">
@@ -273,7 +317,7 @@ export default function Dashboard() {
                     <div className="h-3 bg-neutral-200 rounded w-24" />
                   </div>
                 ))
-              : recentOrders.slice(0, 5).map((order) => (
+              : recentOrders.length > 0 ? recentOrders.map((order) => (
                   <div
                     key={order.id}
                     className="p-4 hover:bg-neutral-50 cursor-pointer transition-colors"
@@ -292,7 +336,11 @@ export default function Dashboard() {
                       </div>
                     </div>
                   </div>
-                ))}
+                )) : (
+                  <div className="p-8 text-center text-neutral-400">
+                    暂无订单数据
+                  </div>
+                )}
           </div>
         </div>
 

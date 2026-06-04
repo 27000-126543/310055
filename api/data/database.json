@@ -1733,6 +1733,138 @@
       "timestamp": "2026-06-04T13:39:30.187Z",
       "isNormal": false,
       "id": 129
+    },
+    {
+      "orderId": 1,
+      "sensorId": "SENSOR-1-01",
+      "temperature": -20.4,
+      "location": {
+        "lat": 30.69471163813408,
+        "lng": 107.32044145512374
+      },
+      "timestamp": "2026-06-04T13:39:41.682Z",
+      "isNormal": true,
+      "id": 130
+    },
+    {
+      "orderId": 1,
+      "sensorId": "SENSOR-1-01",
+      "temperature": -19.7,
+      "location": {
+        "lat": 30.76719735969411,
+        "lng": 109.55691240169035
+      },
+      "timestamp": "2026-06-04T13:39:53.188Z",
+      "isNormal": true,
+      "id": 131
+    },
+    {
+      "orderId": 1,
+      "sensorId": "SENSOR-1-01",
+      "temperature": -21.9,
+      "location": {
+        "lat": 31.06800078227946,
+        "lng": 116.96576186480749
+      },
+      "timestamp": "2026-06-04T13:40:04.762Z",
+      "isNormal": true,
+      "id": 132
+    },
+    {
+      "orderId": 1,
+      "sensorId": "SENSOR-1-01",
+      "temperature": -19.2,
+      "location": {
+        "lat": 30.567593275025516,
+        "lng": 104.26701409731204
+      },
+      "timestamp": "2026-06-04T13:40:16.230Z",
+      "isNormal": true,
+      "id": 133
+    },
+    {
+      "orderId": 1,
+      "sensorId": "SENSOR-1-01",
+      "temperature": -20.3,
+      "location": {
+        "lat": 30.69508768521474,
+        "lng": 107.38075933013603
+      },
+      "timestamp": "2026-06-04T13:40:27.953Z",
+      "isNormal": true,
+      "id": 134
+    },
+    {
+      "orderId": 1,
+      "sensorId": "SENSOR-1-01",
+      "temperature": -19.9,
+      "location": {
+        "lat": 30.702583890109214,
+        "lng": 107.04406351096743
+      },
+      "timestamp": "2026-06-04T13:40:39.540Z",
+      "isNormal": true,
+      "id": 135
+    },
+    {
+      "orderId": 1,
+      "sensorId": "SENSOR-1-01",
+      "temperature": -19.3,
+      "location": {
+        "lat": 31.215864845516037,
+        "lng": 121.11117734043813
+      },
+      "timestamp": "2026-06-04T13:40:51.020Z",
+      "isNormal": true,
+      "id": 136
+    },
+    {
+      "orderId": 1,
+      "sensorId": "SENSOR-1-01",
+      "temperature": -19.1,
+      "location": {
+        "lat": 30.848350663282496,
+        "lng": 111.58191605655635
+      },
+      "timestamp": "2026-06-04T13:41:02.497Z",
+      "isNormal": true,
+      "id": 137
+    },
+    {
+      "orderId": 1,
+      "sensorId": "SENSOR-1-01",
+      "temperature": -18.9,
+      "location": {
+        "lat": 30.963323683701844,
+        "lng": 114.3392968028939
+      },
+      "timestamp": "2026-06-04T13:41:14.036Z",
+      "isNormal": true,
+      "id": 138
+    },
+    {
+      "orderId": 1,
+      "sensorId": "SENSOR-1-01",
+      "temperature": -21.4,
+      "location": {
+        "lat": 31.01792493447129,
+        "lng": 115.86938275119003
+      },
+      "timestamp": "2026-06-04T13:41:25.565Z",
+      "isNormal": true,
+      "id": 139
+    },
+    {
+      "orderId": 1,
+      "sensorId": "SENSOR-1-01",
+      "temperature": -18.7,
+      "location": {
+        "lat": 30.915807253949072,
+        "lng": 113.5406532338955
+      },
+      "timestamp": "2026-06-04T13:41:37.015Z",
+      "isNormal": true,
+      "id": 140
     }
   ],
   "alerts": [
@@ -1988,7 +2120,7 @@
   "nextIds": {
     "users": 8,
     "orders": 5,
-    "temperatureReadings": 130,
+    "temperatureReadings": 141,
     "alerts": 3,
     "inventory": 6,
     "vehicles": 5,
