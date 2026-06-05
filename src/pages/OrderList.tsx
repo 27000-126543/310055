@@ -67,7 +67,6 @@ export default function OrderList() {
   const canCreateOrder = user?.role === 'customer' || user?.role === 'dispatcher';
 
   return (
-    <Layout>
       <div className="space-y-6">
         <div className="flex items-center justify-between">
           <h1 className="text-2xl font-bold text-gray-800">订单管理</h1>
@@ -247,6 +246,5 @@ export default function OrderList() {
           </div>
         </div>
       </div>
-    </Layout>
   );
 }

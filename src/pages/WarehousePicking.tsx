@@ -1,6 +1,5 @@
 import { useState, useEffect } from 'react';
 import { Scan, Package, Thermometer, CheckCircle, Clock, MapPin } from 'lucide-react';
-import Layout from '@/components/Layout';
 import { api } from '@/utils/api';
 import { formatDateTime, formatOrderStatus, getStatusColor } from '@/utils/format';
 import { cn } from '@/lib/utils';
@@ -89,7 +88,6 @@ export default function WarehousePicking() {
   };
 
   return (
-    <Layout>
       <div className="space-y-6">
         <div className="flex items-center justify-between">
           <h1 className="text-2xl font-bold text-gray-800">拣货任务</h1>
@@ -235,6 +233,5 @@ export default function WarehousePicking() {
           </div>
         </div>
       </div>
-    </Layout>
   );
 }

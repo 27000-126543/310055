@@ -1,6 +1,5 @@
 import { useState, useEffect, useMemo } from 'react';
 import { Truck, Users, MapPin, Clock, Package, CheckCircle, X, Search, Filter } from 'lucide-react';
-import Layout from '@/components/Layout';
 import { api } from '@/utils/api';
 import { formatDateTime, formatMoney, formatOrderStatus, getStatusColor } from '@/utils/format';
 import { cn } from '@/lib/utils';
@@ -50,8 +49,8 @@ export default function DispatchCenter() {
     fetchData();
   }, []);
 
-  const availableDrivers = drivers.filter((d) => d.status === 'available');
-  const availableVehicles = vehicles.filter((v) => v.status === 'available');
+  const availableDrivers = drivers.filter((d) => d.status === 'idle' || d.status === 'available');
+  const availableVehicles = vehicles.filter((v) => v.status === 'idle' || v.status === 'available');
 
   const stats = useMemo(() => ({
     pendingOrders: orders.length,
@@ -74,7 +73,7 @@ export default function DispatchCenter() {
 
   const filteredVehicles = vehicles.filter(vehicle =>
     !searchQuery ||
-    vehicle.plateNumber.toLowerCase().includes(searchQuery.toLowerCase()) ||
+    (vehicle.plateNumber || vehicle.plateNo || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
     vehicle.type.toLowerCase().includes(searchQuery.toLowerCase())
   );
 
@@ -98,7 +97,7 @@ export default function DispatchCenter() {
         prev.map((d) => (d.id === selectedDriver.id ? { ...d, status: 'on_duty' as const } : d))
       );
       setVehicles((prev) =>
-        prev.map((v) => (v.id === selectedVehicle.id ? { ...v, status: 'in_use' as const } : v))
+        prev.map((v) => (v.id === selectedVehicle.id ? { ...v, status: 'in_transit' as const } : v))
       );
       setShowAssignModal(false);
       setAssigningOrder(null);
@@ -122,7 +121,6 @@ export default function DispatchCenter() {
   ];
 
   return (
-    <Layout>
       <div className="space-y-6">
         <div className="flex items-center justify-between">
           <h1 className="text-2xl font-bold text-gray-800">调度中心</h1>
@@ -276,7 +274,7 @@ export default function DispatchCenter() {
                       </div>
                       <div>
                         <p className="text-gray-500">预估运费</p>
-                        <p className="font-medium text-cyan-600">{formatMoney(order.estimatedCost)}</p>
+                        <p className="font-medium text-cyan-600">{formatMoney(order.estimatedCost ?? order.freight)}</p>
                       </div>
                     </div>
                     <button
@@ -308,28 +306,28 @@ export default function DispatchCenter() {
                       <span
                         className={cn(
                           'ml-auto px-2 py-1 text-xs font-medium rounded-full',
-                          driver.status === 'available'
+                          driver.status === 'available' || driver.status === 'idle'
                             ? 'bg-green-100 text-green-800'
                             : driver.status === 'on_duty'
                             ? 'bg-blue-100 text-blue-800'
                             : 'bg-gray-100 text-gray-800'
                         )}
                       >
-                        {driver.status === 'available' ? '空闲' : driver.status === 'on_duty' ? '运输中' : '休息'}
+                        {driver.status === 'available' || driver.status === 'idle' ? '空闲' : driver.status === 'on_duty' ? '运输中' : '休息'}
                       </span>
                     </div>
                     <div className="grid grid-cols-2 gap-2 text-sm">
                       <div>
                         <p className="text-gray-500">驾照</p>
-                        <p className="font-medium text-gray-800">{driver.licenseType}</p>
+                        <p className="font-medium text-gray-800">{driver.licenseType || driver.licenseNo || '-'}</p>
                       </div>
                       <div>
                         <p className="text-gray-500">评分</p>
-                        <p className="font-medium text-yellow-600">★ {driver.rating}</p>
+                        <p className="font-medium text-yellow-600">★ {driver.rating?.toFixed(1) || '5.0'}</p>
                       </div>
                       <div>
                         <p className="text-gray-500">总运单</p>
-                        <p className="font-medium text-gray-800">{driver.totalOrders}单</p>
+                        <p className="font-medium text-gray-800">{driver.totalOrders || 0}单</p>
                       </div>
                       <div>
                         <p className="text-gray-500">所属车队</p>
@@ -349,38 +347,38 @@ export default function DispatchCenter() {
                   <div key={vehicle.id} className="border border-gray-100 rounded-xl p-4 hover:border-cyan-200 transition-colors">
                     <div className="flex items-center justify-between mb-3">
                       <div>
-                        <p className="font-medium text-gray-800">{vehicle.plateNumber}</p>
+                        <p className="font-medium text-gray-800">{vehicle.plateNumber || vehicle.plateNo}</p>
                         <p className="text-sm text-gray-500">{vehicle.type}</p>
                       </div>
                       <span
                         className={cn(
                           'px-2 py-1 text-xs font-medium rounded-full',
-                          vehicle.status === 'available'
+                          vehicle.status === 'available' || vehicle.status === 'idle'
                             ? 'bg-green-100 text-green-800'
-                            : vehicle.status === 'in_use'
+                            : vehicle.status === 'in_use' || vehicle.status === 'in_transit'
                             ? 'bg-blue-100 text-blue-800'
                             : 'bg-orange-100 text-orange-800'
                         )}
                       >
-                        {vehicle.status === 'available' ? '空闲' : vehicle.status === 'in_use' ? '使用中' : '维护中'}
+                        {vehicle.status === 'available' || vehicle.status === 'idle' ? '空闲' : vehicle.status === 'in_use' || vehicle.status === 'in_transit' ? '使用中' : '维护中'}
                       </span>
                     </div>
                     <div className="grid grid-cols-2 gap-2 text-sm">
                       <div>
                         <p className="text-gray-500">载重</p>
-                        <p className="font-medium text-gray-800">{vehicle.payload}吨</p>
+                        <p className="font-medium text-gray-800">{vehicle.payload || vehicle.capacity}吨</p>
                       </div>
                       <div>
                         <p className="text-gray-500">容积</p>
-                        <p className="font-medium text-gray-800">{vehicle.volume}m³</p>
+                        <p className="font-medium text-gray-800">{vehicle.volume || '-'}m³</p>
                       </div>
                       <div>
                         <p className="text-gray-500">温区</p>
-                        <p className="font-medium text-gray-800">{vehicle.tempRange}</p>
+                        <p className="font-medium text-gray-800">{vehicle.tempRange || vehicle.tempZone || '-'}</p>
                       </div>
                       <div>
                         <p className="text-gray-500">里程</p>
-                        <p className="font-medium text-gray-800">{vehicle.mileage.toLocaleString()}km</p>
+                        <p className="font-medium text-gray-800">{(vehicle.mileage || 0).toLocaleString()}km</p>
                       </div>
                     </div>
                   </div>
@@ -434,7 +432,7 @@ export default function DispatchCenter() {
                         >
                           <p className="font-medium text-gray-800">{driver.name}</p>
                           <p className="text-sm text-gray-500">{driver.phone}</p>
-                          <p className="text-xs text-gray-400 mt-1">驾照: {driver.licenseType} | 评分: {driver.rating}</p>
+                          <p className="text-xs text-gray-400 mt-1">驾照: {driver.licenseType || driver.licenseNo || '-'} | 评分: {driver.rating?.toFixed(1) || '5.0'}</p>
                         </button>
                       ))
                     )}
@@ -460,10 +458,10 @@ export default function DispatchCenter() {
                               : 'border-gray-200 hover:border-cyan-300'
                           )}
                         >
-                          <p className="font-medium text-gray-800">{vehicle.plateNumber}</p>
+                          <p className="font-medium text-gray-800">{vehicle.plateNumber || vehicle.plateNo}</p>
                           <p className="text-sm text-gray-500">{vehicle.type}</p>
                           <p className="text-xs text-gray-400 mt-1">
-                            载重: {vehicle.payload}吨 | 温区: {vehicle.tempRange}
+                            载重: {vehicle.payload || vehicle.capacity}吨 | 温区: {vehicle.tempRange || vehicle.tempZone || '-'}
                           </p>
                         </button>
                       ))
@@ -497,6 +495,5 @@ export default function DispatchCenter() {
           </div>
         )}
       </div>
-    </Layout>
   );
 }

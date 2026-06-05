@@ -82,7 +82,6 @@ export default function TransportMonitorDetail() {
   const hasAlert = alerts.some((a) => !a.acknowledged);
 
   return (
-    <Layout>
       <div className="space-y-6">
         <div className="flex items-center gap-4">
           <button onClick={() => navigate('/transport')} className="p-2 hover:bg-gray-100 rounded-lg">
@@ -320,6 +319,5 @@ export default function TransportMonitorDetail() {
           </div>
         </div>
       </div>
-    </Layout>
   );
 }

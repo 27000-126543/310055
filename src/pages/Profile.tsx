@@ -1,407 +1,353 @@
-import { useState } from 'react';
-import {
-  User,
-  Mail,
-  Phone,
-  Shield,
-  Bell,
-  Lock,
-  Eye,
-  EyeOff,
-  Save,
-  CheckCircle,
-  AlertCircle,
-  Package,
-  Truck,
-  Thermometer,
-  FileText
-} from 'lucide-react';
-import Layout from '@/components/Layout';
-import { useAuthStore } from '@/store/auth';
+import { useState, useEffect } from 'react';
+import { User, Phone, Mail, Building2, Shield, Calendar, Lock, Edit2, Save, X, RefreshCw } from 'lucide-react';
 import { api } from '@/utils/api';
 import { cn } from '@/lib/utils';
-import type { MessageType } from '../../shared/types';
-import { ROLE_LABELS } from '../../shared/types';
-
-const NOTIFICATION_TYPES: { key: MessageType; label: string; icon: typeof Package }[] = [
-  { key: 'order_created', label: '订单创建通知', icon: Package },
-  { key: 'order_assigned', label: '订单分配通知', icon: Truck },
-  { key: 'temperature_alert', label: '温度告警通知', icon: Thermometer },
-  { key: 'delivery_arrived', label: '送达通知', icon: Truck },
-  { key: 'complaint_submitted', label: '投诉提交通知', icon: FileText },
-  { key: 'compensation_generated', label: '赔付通知', icon: FileText },
-  { key: 'system_notification', label: '系统通知', icon: Bell },
-];
+import type { User as UserType } from '../../shared/types';
 
 export default function Profile() {
-  const { user, logout } = useAuthStore();
-  const [activeTab, setActiveTab] = useState<'info' | 'password' | 'notifications'>('info');
-  const [showCurrentPassword, setShowCurrentPassword] = useState(false);
-  const [showNewPassword, setShowNewPassword] = useState(false);
-  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const [successMessage, setSuccessMessage] = useState('');
-  const [errorMessage, setErrorMessage] = useState('');
-
+  const [loading, setLoading] = useState(true);
+  const [updating, setUpdating] = useState(false);
+  const [user, setUser] = useState<UserType | null>(null);
+  const [isEditing, setIsEditing] = useState(false);
+  const [editForm, setEditForm] = useState({
+    name: '',
+    phone: '',
+    email: '',
+  });
+  const [showPasswordModal, setShowPasswordModal] = useState(false);
   const [passwordForm, setPasswordForm] = useState({
-    currentPassword: '',
+    oldPassword: '',
     newPassword: '',
     confirmPassword: '',
   });
 
-  const [notifications, setNotifications] = useState<Record<MessageType, boolean>>({
-    order_created: true,
-    order_assigned: true,
-    outbound_completed: true,
-    temperature_alert: true,
-    delivery_arrived: true,
-    signature_completed: true,
-    complaint_submitted: true,
-    compensation_generated: true,
-    report_generated: true,
-    system_notification: true,
-  });
-
-  const handleUpdatePassword = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setErrorMessage('');
-    setSuccessMessage('');
-
-    if (passwordForm.newPassword !== passwordForm.confirmPassword) {
-      setErrorMessage('两次输入的新密码不一致');
-      return;
-    }
-
-    if (passwordForm.newPassword.length < 6) {
-      setErrorMessage('新密码长度不能少于6位');
-      return;
-    }
-
-    setSaving(true);
+  const fetchProfile = async () => {
+    setLoading(true);
     try {
-      await api.put('/api/user/password', {
-        currentPassword: passwordForm.currentPassword,
-        newPassword: passwordForm.newPassword,
+      const res = await api.get<UserType>('/api/auth/profile');
+      const data = await res.json();
+      setUser(data);
+      setEditForm({
+        name: data?.name || '',
+        phone: data?.phone || '',
+        email: data?.email || '',
       });
-      setSuccessMessage('密码修改成功');
-      setPasswordForm({ currentPassword: '', newPassword: '', confirmPassword: '' });
     } catch (error) {
-      console.error('Failed to update password:', error);
-      setErrorMessage('密码修改失败，请检查当前密码是否正确');
+      console.error('Failed to fetch profile:', error);
+      alert('加载个人信息失败，请稍后重试');
     } finally {
-      setSaving(false);
+      setLoading(false);
     }
   };
 
-  const handleToggleNotification = async (type: MessageType) => {
-    const newValue = !notifications[type];
-    setNotifications(prev => ({ ...prev, [type]: newValue }));
+  useEffect(() => {
+    fetchProfile();
+  }, []);
+
+  const handleSaveProfile = async () => {
+    if (!editForm.name.trim()) {
+      alert('姓名不能为空');
+      return;
+    }
+    if (!editForm.phone.trim()) {
+      alert('手机号不能为空');
+      return;
+    }
+    setUpdating(true);
     try {
-      await api.put('/api/user/notifications', {
-        type,
-        enabled: newValue,
+      await api.put('/api/auth/profile', {
+        name: editForm.name,
+        phone: editForm.phone,
+        email: editForm.email,
       });
+      setUser((prev) =>
+        prev ? { ...prev, name: editForm.name, phone: editForm.phone, email: editForm.email } : null
+      );
+      setIsEditing(false);
+      alert('个人信息更新成功');
     } catch (error) {
-      console.error('Failed to update notification:', error);
-      setNotifications(prev => ({ ...prev, [type]: !newValue }));
+      console.error('Failed to update profile:', error);
+      alert('更新失败，请稍后重试');
+    } finally {
+      setUpdating(false);
     }
   };
 
-  const tabs = [
-    { key: 'info', label: '个人信息', icon: User },
-    { key: 'password', label: '修改密码', icon: Lock },
-    { key: 'notifications', label: '通知设置', icon: Bell },
-  ] as const;
+  const handleChangePassword = () => {
+    if (!passwordForm.oldPassword) {
+      alert('请输入原密码');
+      return;
+    }
+    if (!passwordForm.newPassword) {
+      alert('请输入新密码');
+      return;
+    }
+    if (passwordForm.newPassword.length < 6) {
+      alert('新密码长度不能少于6位');
+      return;
+    }
+    if (passwordForm.newPassword !== passwordForm.confirmPassword) {
+      alert('两次输入的新密码不一致');
+      return;
+    }
+    alert('修改密码功能开发中...');
+    setShowPasswordModal(false);
+    setPasswordForm({ oldPassword: '', newPassword: '', confirmPassword: '' });
+  };
 
-  if (!user) {
-    return (
-      <Layout>
-        <div className="animate-pulse space-y-6">
-          <div className="h-8 bg-gray-200 rounded w-48" />
-          <div className="h-64 bg-gray-200 rounded-xl" />
-        </div>
-      </Layout>
-    );
-  }
+  const getRoleLabel = (role: string) => {
+    switch (role) {
+      case 'admin':
+        return '系统管理员';
+      case 'warehouse':
+        return '仓库管理员';
+      case 'dispatcher':
+        return '调度员';
+      case 'driver':
+        return '司机';
+      case 'finance':
+        return '财务人员';
+      case 'customer':
+        return '客户';
+      default:
+        return role;
+    }
+  };
+
+  const profileItems = user
+    ? [
+        { icon: User, label: '姓名', value: user.name },
+        { icon: Phone, label: '手机号', value: user.phone },
+        { icon: Mail, label: '邮箱', value: user.email || '-' },
+        { icon: Shield, label: '角色', value: getRoleLabel(user.role) },
+        { icon: Building2, label: '所属部门', value: user.department || '-' },
+        {
+          icon: Calendar,
+          label: '创建时间',
+          value: user.createdAt ? new Date(user.createdAt).toLocaleString('zh-CN') : '-',
+        },
+      ]
+    : [];
 
   return (
-    <Layout>
       <div className="space-y-6">
-        <h1 className="text-2xl font-bold text-gray-900">个人中心</h1>
-
-        <div className="bg-gradient-to-r from-blue-600 to-cyan-500 rounded-xl p-6 text-white">
-          <div className="flex items-center gap-4">
-            <div className="w-20 h-20 bg-white/20 rounded-full flex items-center justify-center">
-              <User className="w-10 h-10" />
-            </div>
-            <div>
-              <h2 className="text-2xl font-bold">{user.name}</h2>
-              <p className="text-white/80 mt-1">@{user.username}</p>
-              <div className="flex items-center gap-2 mt-2">
-                <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-white/20">
-                  <Shield className="w-3 h-3 mr-1" />
-                  {ROLE_LABELS[user.role]}
-                </span>
-              </div>
-            </div>
-          </div>
+        <div className="flex items-center justify-between">
+          <h1 className="text-2xl font-bold text-gray-800">个人中心</h1>
+          <button
+            onClick={fetchProfile}
+            className="px-4 py-2 text-cyan-600 hover:bg-cyan-50 rounded-lg transition-colors flex items-center gap-2"
+          >
+            <RefreshCw className={cn('w-4 h-4', loading && 'animate-spin')} />
+            刷新
+          </button>
         </div>
 
-        <div className="bg-white rounded-xl shadow-sm border border-gray-100">
-          <div className="flex border-b border-gray-100">
-            {tabs.map((tab) => {
-              const Icon = tab.icon;
-              return (
-                <button
-                  key={tab.key}
-                  onClick={() => {
-                    setActiveTab(tab.key);
-                    setSuccessMessage('');
-                    setErrorMessage('');
-                  }}
-                  className={cn(
-                    'flex items-center gap-2 px-6 py-4 font-medium transition-colors border-b-2',
-                    activeTab === tab.key
-                      ? 'border-blue-600 text-blue-600'
-                      : 'border-transparent text-gray-500 hover:text-gray-700'
-                  )}
-                >
-                  <Icon className="w-4 h-4" />
-                  {tab.label}
-                </button>
-              );
-            })}
+        {loading ? (
+          <div className="bg-white rounded-xl shadow-sm p-8">
+            <div className="animate-pulse space-y-4">
+              <div className="flex items-center gap-4">
+                <div className="w-20 h-20 bg-gray-200 rounded-full" />
+                <div className="space-y-2">
+                  <div className="h-5 bg-gray-200 rounded w-32" />
+                  <div className="h-4 bg-gray-200 rounded w-24" />
+                </div>
+              </div>
+              <div className="space-y-3 pt-4">
+                {Array.from({ length: 6 }).map((_, i) => (
+                  <div key={i} className="h-12 bg-gray-100 rounded-lg" />
+                ))}
+              </div>
+            </div>
           </div>
-
-          <div className="p-6">
-            {successMessage && (
-              <div className="mb-4 p-4 bg-green-50 border border-green-200 rounded-lg flex items-center gap-2 text-green-700">
-                <CheckCircle className="w-5 h-5" />
-                {successMessage}
-              </div>
-            )}
-
-            {errorMessage && (
-              <div className="mb-4 p-4 bg-red-50 border border-red-200 rounded-lg flex items-center gap-2 text-red-700">
-                <AlertCircle className="w-5 h-5" />
-                {errorMessage}
-              </div>
-            )}
-
-            {activeTab === 'info' && (
-              <div className="space-y-6">
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                  <div className="space-y-4">
-                    <div>
-                      <label className="block text-sm font-medium text-gray-500 mb-1">姓名</label>
-                      <div className="flex items-center gap-3 p-3 bg-gray-50 rounded-lg">
-                        <User className="w-5 h-5 text-gray-400" />
-                        <span className="text-gray-900">{user.name}</span>
-                      </div>
-                    </div>
-                    <div>
-                      <label className="block text-sm font-medium text-gray-500 mb-1">用户名</label>
-                      <div className="flex items-center gap-3 p-3 bg-gray-50 rounded-lg">
-                        <User className="w-5 h-5 text-gray-400" />
-                        <span className="text-gray-900">{user.username}</span>
-                      </div>
-                    </div>
-                    <div>
-                      <label className="block text-sm font-medium text-gray-500 mb-1">角色</label>
-                      <div className="flex items-center gap-3 p-3 bg-gray-50 rounded-lg">
-                        <Shield className="w-5 h-5 text-gray-400" />
-                        <span className="text-gray-900">{ROLE_LABELS[user.role]}</span>
-                      </div>
-                    </div>
-                  </div>
-                  <div className="space-y-4">
-                    <div>
-                      <label className="block text-sm font-medium text-gray-500 mb-1">邮箱</label>
-                      <div className="flex items-center gap-3 p-3 bg-gray-50 rounded-lg">
-                        <Mail className="w-5 h-5 text-gray-400" />
-                        <span className="text-gray-900">{user.email}</span>
-                      </div>
-                    </div>
-                    <div>
-                      <label className="block text-sm font-medium text-gray-500 mb-1">手机号</label>
-                      <div className="flex items-center gap-3 p-3 bg-gray-50 rounded-lg">
-                        <Phone className="w-5 h-5 text-gray-400" />
-                        <span className="text-gray-900">{user.phone}</span>
-                      </div>
-                    </div>
-                    <div>
-                      <label className="block text-sm font-medium text-gray-500 mb-1">注册时间</label>
-                      <div className="flex items-center gap-3 p-3 bg-gray-50 rounded-lg">
-                        <FileText className="w-5 h-5 text-gray-400" />
-                        <span className="text-gray-900">{new Date(user.createdAt).toLocaleDateString('zh-CN')}</span>
-                      </div>
-                    </div>
-                  </div>
+        ) : user ? (
+          <div className="bg-white rounded-xl shadow-sm overflow-hidden">
+            <div className="bg-gradient-to-r from-cyan-500 to-blue-600 p-6 text-white">
+              <div className="flex items-center gap-4">
+                <div className="w-20 h-20 rounded-full bg-white/20 flex items-center justify-center text-4xl font-bold">
+                  {user.name.charAt(0)}
                 </div>
+                <div className="flex-1">
+                  <h2 className="text-2xl font-bold">{user.name}</h2>
+                  <p className="text-cyan-100">{getRoleLabel(user.role)}</p>
+                  {user.department && (
+                    <p className="text-cyan-100 text-sm mt-1">{user.department}</p>
+                  )}
+                </div>
+                <div className="text-right">
+                  <p className="text-cyan-100 text-sm">员工编号</p>
+                  <p className="font-mono font-bold">EMP-{String(user.id).padStart(4, '0')}</p>
+                </div>
+              </div>
+            </div>
 
-                <div className="pt-4 border-t border-gray-100">
+            <div className="p-6">
+              <div className="flex items-center justify-between mb-6">
+                <h3 className="text-lg font-semibold text-gray-800">个人信息</h3>
+                {!isEditing ? (
                   <button
-                    onClick={() => {
-                      logout();
-                      window.location.href = '/login';
-                    }}
-                    className="px-4 py-2 text-red-600 hover:bg-red-50 rounded-lg transition-colors"
+                    onClick={() => setIsEditing(true)}
+                    className="px-4 py-2 text-cyan-600 hover:bg-cyan-50 rounded-lg transition-colors flex items-center gap-2"
                   >
-                    退出登录
+                    <Edit2 className="w-4 h-4" />
+                    编辑
                   </button>
-                </div>
+                ) : (
+                  <div className="flex gap-2">
+                    <button
+                      onClick={() => {
+                        setIsEditing(false);
+                        setEditForm({ name: user.name, phone: user.phone, email: user.email || '' });
+                      }}
+                      className="px-4 py-2 text-gray-600 hover:bg-gray-100 rounded-lg transition-colors flex items-center gap-2"
+                    >
+                      <X className="w-4 h-4" />
+                      取消
+                    </button>
+                    <button
+                      onClick={handleSaveProfile}
+                      disabled={updating}
+                      className={cn(
+                        'px-4 py-2 rounded-lg transition-colors flex items-center gap-2',
+                        updating
+                          ? 'bg-gray-100 text-gray-400 cursor-not-allowed'
+                          : 'bg-cyan-500 text-white hover:bg-cyan-600'
+                      )}
+                    >
+                      <Save className={cn('w-4 h-4', updating && 'animate-spin')} />
+                      {updating ? '保存中...' : '保存'}
+                    </button>
+                  </div>
+                )}
               </div>
-            )}
 
-            {activeTab === 'password' && (
-              <form onSubmit={handleUpdatePassword} className="max-w-md space-y-4">
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-2">当前密码</label>
-                  <div className="relative">
-                    <input
-                      type={showCurrentPassword ? 'text' : 'password'}
-                      value={passwordForm.currentPassword}
-                      onChange={(e) => setPasswordForm(prev => ({ ...prev, currentPassword: e.target.value }))}
-                      required
-                      className="w-full px-4 py-2 pr-10 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-                      placeholder="请输入当前密码"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowCurrentPassword(!showCurrentPassword)}
-                      className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600"
-                    >
-                      {showCurrentPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                    </button>
-                  </div>
-                </div>
-
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-2">新密码</label>
-                  <div className="relative">
-                    <input
-                      type={showNewPassword ? 'text' : 'password'}
-                      value={passwordForm.newPassword}
-                      onChange={(e) => setPasswordForm(prev => ({ ...prev, newPassword: e.target.value }))}
-                      required
-                      className="w-full px-4 py-2 pr-10 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-                      placeholder="请输入新密码（至少6位）"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowNewPassword(!showNewPassword)}
-                      className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600"
-                    >
-                      {showNewPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                    </button>
-                  </div>
-                </div>
-
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-2">确认新密码</label>
-                  <div className="relative">
-                    <input
-                      type={showConfirmPassword ? 'text' : 'password'}
-                      value={passwordForm.confirmPassword}
-                      onChange={(e) => setPasswordForm(prev => ({ ...prev, confirmPassword: e.target.value }))}
-                      required
-                      className="w-full px-4 py-2 pr-10 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-                      placeholder="请再次输入新密码"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowConfirmPassword(!showConfirmPassword)}
-                      className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600"
-                    >
-                      {showConfirmPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                    </button>
-                  </div>
-                </div>
-
-                <div className="pt-4">
-                  <button
-                    type="submit"
-                    disabled={saving}
-                    className="inline-flex items-center gap-2 px-6 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors disabled:opacity-50"
-                  >
-                    {saving ? (
-                      <>
-                        <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                        修改中...
-                      </>
-                    ) : (
-                      <>
-                        <Save className="w-4 h-4" />
-                        保存修改
-                      </>
-                    )}
-                  </button>
-                </div>
-              </form>
-            )}
-
-            {activeTab === 'notifications' && (
               <div className="space-y-3">
-                <p className="text-sm text-gray-500 mb-4">设置您希望接收的通知类型</p>
-                {NOTIFICATION_TYPES.map((item) => {
-                  const Icon = item.icon;
-                  const enabled = notifications[item.key];
+                {profileItems.map((item, index) => {
+                  const ItemIcon = item.icon;
+                  const isEditable = (item.label === '姓名' || item.label === '手机号' || item.label === '邮箱') && isEditing;
                   return (
                     <div
-                      key={item.key}
-                      className="flex items-center justify-between p-4 bg-gray-50 rounded-lg hover:bg-gray-100 transition-colors"
+                      key={index}
+                      className="flex items-center p-3 bg-gray-50 rounded-lg hover:bg-gray-100 transition-colors"
                     >
-                      <div className="flex items-center gap-3">
-                        <div className={cn(
-                          'p-2 rounded-lg',
-                          enabled ? 'bg-blue-100 text-blue-600' : 'bg-gray-200 text-gray-400'
-                        )}>
-                          <Icon className="w-5 h-5" />
-                        </div>
-                        <span className={cn(
-                          'font-medium',
-                          enabled ? 'text-gray-900' : 'text-gray-400'
-                        )}>
-                          {item.label}
-                        </span>
+                      <div className="w-10 h-10 rounded-lg bg-cyan-100 flex items-center justify-center mr-4">
+                        <ItemIcon className="w-5 h-5 text-cyan-600" />
                       </div>
-                      <button
-                        onClick={() => handleToggleNotification(item.key)}
-                        className={cn(
-                          'relative w-12 h-6 rounded-full transition-colors',
-                          enabled ? 'bg-blue-600' : 'bg-gray-300'
+                      <div className="flex-1">
+                        <p className="text-sm text-gray-500">{item.label}</p>
+                        {isEditable ? (
+                          <input
+                            type="text"
+                            value={item.label === '姓名' ? editForm.name : item.label === '手机号' ? editForm.phone : editForm.email}
+                            onChange={(e) =>
+                              setEditForm((prev) => ({
+                                ...prev,
+                                [item.label === '姓名' ? 'name' : item.label === '手机号' ? 'phone' : 'email']: e.target.value,
+                              }))
+                            }
+                            className="w-full mt-0.5 px-3 py-1.5 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-cyan-500/20 focus:border-cyan-500"
+                          />
+                        ) : (
+                          <p className="font-medium text-gray-800">{item.value}</p>
                         )}
-                      >
-                        <span className={cn(
-                          'absolute top-1 w-4 h-4 bg-white rounded-full transition-transform shadow',
-                          enabled ? 'left-7' : 'left-1'
-                        )} />
-                      </button>
+                      </div>
                     </div>
                   );
                 })}
+              </div>
 
-                <div className="pt-4">
+              <div className="mt-6 pt-6 border-t border-gray-100">
+                <h3 className="text-lg font-semibold text-gray-800 mb-4">安全设置</h3>
+                <button
+                  onClick={() => setShowPasswordModal(true)}
+                  className="w-full flex items-center p-3 bg-gray-50 rounded-lg hover:bg-gray-100 transition-colors"
+                >
+                  <div className="w-10 h-10 rounded-lg bg-orange-100 flex items-center justify-center mr-4">
+                    <Lock className="w-5 h-5 text-orange-600" />
+                  </div>
+                  <div className="flex-1 text-left">
+                    <p className="font-medium text-gray-800">修改密码</p>
+                    <p className="text-sm text-gray-500">定期修改密码以确保账户安全</p>
+                  </div>
+                  <Edit2 className="w-5 h-5 text-gray-400" />
+                </button>
+              </div>
+            </div>
+          </div>
+        ) : (
+          <div className="bg-white rounded-xl shadow-sm p-8 text-center text-gray-500">
+            <User className="w-12 h-12 text-gray-300 mx-auto mb-3" />
+            <p>加载个人信息失败，请刷新重试</p>
+          </div>
+        )}
+
+        {showPasswordModal && (
+          <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
+            <div className="bg-white rounded-2xl w-full max-w-md mx-4 overflow-hidden">
+              <div className="p-6 border-b border-gray-100 flex items-center justify-between">
+                <h3 className="text-lg font-semibold text-gray-800">修改密码</h3>
+                <button
+                  onClick={() => {
+                    setShowPasswordModal(false);
+                    setPasswordForm({ oldPassword: '', newPassword: '', confirmPassword: '' });
+                  }}
+                  className="p-1 hover:bg-gray-100 rounded-lg transition-colors"
+                >
+                  <X className="w-5 h-5 text-gray-500" />
+                </button>
+              </div>
+              <div className="p-6 space-y-4">
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-2">原密码</label>
+                  <input
+                    type="password"
+                    value={passwordForm.oldPassword}
+                    onChange={(e) => setPasswordForm((prev) => ({ ...prev, oldPassword: e.target.value }))}
+                    placeholder="请输入原密码"
+                    className="w-full px-4 py-2 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-cyan-500/20 focus:border-cyan-500"
+                  />
+                </div>
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-2">新密码</label>
+                  <input
+                    type="password"
+                    value={passwordForm.newPassword}
+                    onChange={(e) => setPasswordForm((prev) => ({ ...prev, newPassword: e.target.value }))}
+                    placeholder="请输入新密码（至少6位）"
+                    className="w-full px-4 py-2 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-cyan-500/20 focus:border-cyan-500"
+                  />
+                </div>
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-2">确认新密码</label>
+                  <input
+                    type="password"
+                    value={passwordForm.confirmPassword}
+                    onChange={(e) => setPasswordForm((prev) => ({ ...prev, confirmPassword: e.target.value }))}
+                    placeholder="请再次输入新密码"
+                    className="w-full px-4 py-2 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-cyan-500/20 focus:border-cyan-500"
+                  />
+                </div>
+                <div className="flex gap-3 pt-4">
                   <button
                     onClick={() => {
-                      const allEnabled = Object.values(notifications).every(v => v);
-                      const newValue = !allEnabled;
-                      const updated = Object.keys(notifications).reduce((acc, key) => {
-                        acc[key as MessageType] = newValue;
-                        return acc;
-                      }, {} as Record<MessageType, boolean>);
-                      setNotifications(updated);
+                      setShowPasswordModal(false);
+                      setPasswordForm({ oldPassword: '', newPassword: '', confirmPassword: '' });
                     }}
-                    className="text-sm text-blue-600 hover:text-blue-700"
+                    className="flex-1 py-2 border border-gray-200 rounded-lg text-gray-600 hover:bg-gray-50 transition-colors"
                   >
-                    {Object.values(notifications).every(v => v) ? '全部关闭' : '全部开启'}
+                    取消
+                  </button>
+                  <button
+                    onClick={handleChangePassword}
+                    className="flex-1 py-2 bg-cyan-500 text-white rounded-lg hover:bg-cyan-600 transition-colors flex items-center justify-center gap-2"
+                  >
+                    <Lock className="w-4 h-4" />
+                    确认修改
                   </button>
                 </div>
               </div>
-            )}
+            </div>
           </div>
-        </div>
+        )}
       </div>
-    </Layout>
   );
 }

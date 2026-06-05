@@ -8,6 +8,7 @@ export interface User {
   phone: string;
   email: string;
   avatar?: string;
+  department?: string;
   createdAt: string;
 }
 
@@ -59,6 +60,7 @@ export interface Order {
   temperatureRequirement: TemperatureRequirement;
   transportType: TransportType | null;
   freight: number;
+  estimatedCost?: number;
   status: OrderStatus;
   driverId: number | null;
   driverName?: string;
@@ -66,6 +68,7 @@ export interface Order {
   vehiclePlate?: string;
   estimatedArrival: string;
   actualArrival: string | null;
+  signedAt?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -87,9 +90,11 @@ export interface Alert {
   id: number;
   orderId: number;
   orderNo?: string;
-  type: AlertType;
+  type: AlertType | string;
   severity: AlertSeverity;
   message: string;
+  title?: string;
+  description?: string;
   temperature?: number;
   threshold?: number;
   location?: { lat: number; lng: number };
@@ -125,10 +130,15 @@ export interface InventoryReport {
 export interface Vehicle {
   id: number;
   plateNo: string;
+  plateNumber?: string;
   type: string;
   capacity: number;
+  payload?: number;
+  volume?: number;
   tempZone: TemperatureType | 'dual';
-  status: 'idle' | 'in_transit' | 'maintenance';
+  tempRange?: string;
+  mileage?: number;
+  status: 'idle' | 'in_transit' | 'maintenance' | 'available' | 'in_use';
   currentLocation?: { lat: number; lng: number };
   driverId?: number;
   createdAt: string;
@@ -139,8 +149,12 @@ export interface Driver {
   userId: number;
   name: string;
   licenseNo: string;
+  licenseType?: string;
   phone: string;
-  status: 'idle' | 'on_duty' | 'rest';
+  status: 'idle' | 'on_duty' | 'rest' | 'available';
+  rating?: number;
+  totalOrders?: number;
+  fleet?: string;
   currentOrderId?: number;
   createdAt: string;
 }
@@ -157,6 +171,7 @@ export interface Signature {
 
 export type ComplaintStatus = 'pending' | 'processing' | 'resolved' | 'rejected';
 export type Responsibility = 'transport' | 'warehouse' | 'customer' | 'none';
+export type ComplaintType = 'temperature' | 'delay' | 'damage' | 'service' | 'other';
 
 export interface Complaint {
   id: number;
@@ -164,12 +179,16 @@ export interface Complaint {
   orderNo?: string;
   customerId: number;
   customerName?: string;
+  type?: ComplaintType | string;
+  title?: string;
   description: string;
   temperatureScreenshot?: string;
   status: ComplaintStatus;
   responsibility: Responsibility | null;
   compensationAmount: number;
   judgmentReason?: string;
+  response?: string;
+  respondedAt?: string;
   createdAt: string;
 }
 
@@ -177,10 +196,15 @@ export interface Settlement {
   id: number;
   orderId: number;
   orderNo?: string;
+  driverName?: string;
+  origin?: string;
+  destination?: string;
+  productName?: string;
   amount: number;
-  status: 'pending' | 'paid' | 'cancelled';
+  status: 'pending' | 'paid' | 'cancelled' | 'completed';
   settledAt?: string;
   invoiceNo?: string;
+  createdAt?: string;
 }
 
 export type MessageType = 
@@ -229,6 +253,36 @@ export interface TransportRecommend {
   tempControlAvailable: boolean;
   recommendationScore: number;
   description: string;
+}
+
+export interface TemperatureRecord {
+  id: number;
+  orderId: number;
+  temperature: number;
+  minTemp: number;
+  maxTemp: number;
+  timestamp: string;
+}
+
+export interface FinanceReport {
+  id: number;
+  orderNo: string;
+  origin: string;
+  destination: string;
+  revenue: number;
+  cost: number;
+  profit: number;
+  orders: number;
+  onTimeDelivery: number;
+  date: string;
+}
+
+export interface FinanceMonthly {
+  month: string;
+  revenue: number;
+  orders: number;
+  cost: number;
+  profit: number;
 }
 
 export interface DashboardStats {

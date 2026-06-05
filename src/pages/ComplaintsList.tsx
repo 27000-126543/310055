@@ -1,301 +1,276 @@
-import { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { FileText, Plus, Search, Filter, Eye, CheckCircle, Clock, XCircle, AlertCircle } from 'lucide-react';
-import Layout from '@/components/Layout';
-import { useAuthStore } from '@/store/auth';
+import { useState, useEffect, useMemo } from 'react';
+import { Search, Filter, MessageSquare, Clock, CheckCircle, AlertCircle } from 'lucide-react';
 import { api } from '@/utils/api';
-import { formatDateTime, formatMoney } from '@/utils/format';
+import { formatDateTime } from '@/utils/format';
 import { cn } from '@/lib/utils';
-import type { Complaint, ComplaintStatus } from '../../shared/types';
+import type { Complaint } from '../../shared/types';
 
-const COMPLAINT_STATUS_LABELS: Record<ComplaintStatus, string> = {
-  pending: '待处理',
-  processing: '处理中',
-  resolved: '已解决',
-  rejected: '已驳回',
-};
-
-const STATUS_ICONS: Record<ComplaintStatus, typeof Clock> = {
-  pending: Clock,
-  processing: AlertCircle,
-  resolved: CheckCircle,
-  rejected: XCircle,
-};
-
-const STATUS_COLORS: Record<ComplaintStatus, string> = {
-  pending: 'bg-yellow-100 text-yellow-800',
-  processing: 'bg-blue-100 text-blue-800',
-  resolved: 'bg-green-100 text-green-800',
-  rejected: 'bg-red-100 text-red-800',
-};
+type StatusFilter = 'all' | 'pending' | 'processing' | 'resolved';
 
 export default function ComplaintsList() {
-  const navigate = useNavigate();
-  const { user } = useAuthStore();
   const [loading, setLoading] = useState(true);
   const [complaints, setComplaints] = useState<Complaint[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
-  const [statusFilter, setStatusFilter] = useState<ComplaintStatus | 'all'>('all');
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
+
+  const fetchComplaints = async () => {
+    setLoading(true);
+    try {
+      const res = await api.get<Complaint[]>('/api/complaints');
+      const data = await res.json() || [];
+      setComplaints(data);
+    } catch (error) {
+      console.error('Failed to fetch complaints:', error);
+      alert('加载投诉数据失败，请稍后重试');
+      setComplaints([]);
+    } finally {
+      setLoading(false);
+    }
+  };
 
   useEffect(() => {
-    const fetchComplaints = async () => {
-      setLoading(true);
-      try {
-        const res = await api.get<Complaint[]>('/api/complaints');
-        setComplaints(await res.json());
-      } catch (error) {
-        console.error('Failed to fetch complaints:', error);
-        setComplaints([
-          {
-            id: 1,
-            orderId: 1001,
-            orderNo: 'ORD20240101001',
-            customerId: 1,
-            customerName: '张三',
-            description: '运输途中温度超标，部分货物变质',
-            status: 'pending',
-            responsibility: null,
-            compensationAmount: 0,
-            createdAt: '2024-01-15T10:30:00Z',
-          },
-          {
-            id: 2,
-            orderId: 1002,
-            orderNo: 'ORD20240101002',
-            customerId: 2,
-            customerName: '李四',
-            description: '货物送达时间延迟24小时',
-            temperatureScreenshot: '/screenshots/1002.png',
-            status: 'processing',
-            responsibility: 'transport',
-            compensationAmount: 500,
-            createdAt: '2024-01-14T14:20:00Z',
-          },
-          {
-            id: 3,
-            orderId: 1003,
-            orderNo: 'ORD20240101003',
-            customerId: 1,
-            customerName: '张三',
-            description: '包装破损，部分货物损坏',
-            status: 'resolved',
-            responsibility: 'warehouse',
-            compensationAmount: 1200,
-            judgmentReason: '仓库出库时包装不当',
-            createdAt: '2024-01-13T09:15:00Z',
-          },
-          {
-            id: 4,
-            orderId: 1004,
-            orderNo: 'ORD20240101004',
-            customerId: 3,
-            customerName: '王五',
-            description: '温度正常，货物无异常',
-            status: 'rejected',
-            responsibility: 'none',
-            compensationAmount: 0,
-            judgmentReason: '经核查温度记录正常，无异常情况',
-            createdAt: '2024-01-12T16:45:00Z',
-          },
-        ]);
-      } finally {
-        setLoading(false);
-      }
-    };
     fetchComplaints();
   }, []);
 
-  const filteredComplaints = complaints.filter((c) => {
-    const matchesSearch = !searchQuery || 
-      c.orderNo?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      c.description.toLowerCase().includes(searchQuery.toLowerCase());
-    const matchesStatus = statusFilter === 'all' || c.status === statusFilter;
-    return matchesSearch && matchesStatus;
-  });
+  const filteredComplaints = useMemo(() => {
+    return complaints.filter((c) => {
+      const matchesSearch =
+        !searchQuery ||
+        (c.orderNo || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
+        (c.title || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
+        c.description.toLowerCase().includes(searchQuery.toLowerCase());
+      const matchesStatus = statusFilter === 'all' || c.status === statusFilter;
+      return matchesSearch && matchesStatus;
+    });
+  }, [complaints, searchQuery, statusFilter]);
 
   const stats = {
     total: complaints.length,
-    pending: complaints.filter(c => c.status === 'pending').length,
-    processing: complaints.filter(c => c.status === 'processing').length,
-    resolved: complaints.filter(c => c.status === 'resolved').length,
+    pending: complaints.filter((c) => c.status === 'pending').length,
+    processing: complaints.filter((c) => c.status === 'processing').length,
+    resolved: complaints.filter((c) => c.status === 'resolved').length,
   };
 
-  if (loading) {
-    return (
-      <Layout>
-        <div className="animate-pulse space-y-6">
-          <div className="h-8 bg-gray-200 rounded w-48" />
-          <div className="grid grid-cols-4 gap-4">
-            {[...Array(4)].map((_, i) => (
-              <div key={i} className="h-24 bg-gray-200 rounded-lg" />
-            ))}
-          </div>
-          <div className="h-12 bg-gray-200 rounded-lg" />
-          {[...Array(5)].map((_, i) => (
-            <div key={i} className="h-16 bg-gray-200 rounded-lg" />
-          ))}
-        </div>
-      </Layout>
-    );
-  }
+  const getStatusInfo = (status: string) => {
+    switch (status) {
+      case 'pending':
+        return { label: '待处理', className: 'bg-orange-100 text-orange-800', icon: Clock };
+      case 'processing':
+        return { label: '处理中', className: 'bg-blue-100 text-blue-800', icon: AlertCircle };
+      case 'resolved':
+        return { label: '已解决', className: 'bg-green-100 text-green-800', icon: CheckCircle };
+      default:
+        return { label: '未知', className: 'bg-gray-100 text-gray-800', icon: MessageSquare };
+    }
+  };
+
+  const getTypeLabel = (type: string) => {
+    switch (type) {
+      case 'temperature':
+        return '温控异常';
+      case 'delay':
+        return '运输延迟';
+      case 'damage':
+        return '货物损坏';
+      case 'service':
+        return '服务态度';
+      case 'other':
+        return '其他';
+      default:
+        return type;
+    }
+  };
+
+  const statusFilters: { id: StatusFilter; label: string; count: number }[] = [
+    { id: 'all', label: '全部', count: stats.total },
+    { id: 'pending', label: '待处理', count: stats.pending },
+    { id: 'processing', label: '处理中', count: stats.processing },
+    { id: 'resolved', label: '已解决', count: stats.resolved },
+  ];
 
   return (
-    <Layout>
       <div className="space-y-6">
         <div className="flex items-center justify-between">
-          <h1 className="text-2xl font-bold text-gray-900">投诉管理</h1>
-          {user?.role === 'customer' && (
-            <button
-              onClick={() => navigate('/complaints/new')}
-              className="inline-flex items-center gap-2 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors"
-            >
-              <Plus className="w-4 h-4" />
-              提交投诉
-            </button>
-          )}
+          <h1 className="text-2xl font-bold text-gray-800">投诉列表</h1>
+          <button
+            onClick={fetchComplaints}
+            className="px-4 py-2 text-cyan-600 hover:bg-cyan-50 rounded-lg transition-colors"
+          >
+            刷新
+          </button>
         </div>
 
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-          <div className="bg-white rounded-xl p-4 shadow-sm border border-gray-100">
+          <div className="bg-white rounded-xl p-4 shadow-sm">
             <div className="flex items-center gap-3">
-              <div className="p-2 bg-blue-50 rounded-lg">
-                <FileText className="w-5 h-5 text-blue-600" />
+              <div className="w-10 h-10 rounded-lg bg-gray-100 flex items-center justify-center">
+                <MessageSquare className="w-5 h-5 text-gray-600" />
               </div>
               <div>
-                <p className="text-sm text-gray-500">全部投诉</p>
-                <p className="text-2xl font-bold text-gray-900">{stats.total}</p>
+                <p className="text-sm text-gray-500">总投诉</p>
+                <p className="text-xl font-bold text-gray-800">{stats.total}</p>
               </div>
             </div>
           </div>
-          <div className="bg-white rounded-xl p-4 shadow-sm border border-gray-100">
+          <div className="bg-white rounded-xl p-4 shadow-sm">
             <div className="flex items-center gap-3">
-              <div className="p-2 bg-yellow-50 rounded-lg">
-                <Clock className="w-5 h-5 text-yellow-600" />
+              <div className="w-10 h-10 rounded-lg bg-orange-100 flex items-center justify-center">
+                <Clock className="w-5 h-5 text-orange-600" />
               </div>
               <div>
                 <p className="text-sm text-gray-500">待处理</p>
-                <p className="text-2xl font-bold text-gray-900">{stats.pending}</p>
+                <p className="text-xl font-bold text-gray-800">{stats.pending}</p>
               </div>
             </div>
           </div>
-          <div className="bg-white rounded-xl p-4 shadow-sm border border-gray-100">
+          <div className="bg-white rounded-xl p-4 shadow-sm">
             <div className="flex items-center gap-3">
-              <div className="p-2 bg-blue-50 rounded-lg">
+              <div className="w-10 h-10 rounded-lg bg-blue-100 flex items-center justify-center">
                 <AlertCircle className="w-5 h-5 text-blue-600" />
               </div>
               <div>
                 <p className="text-sm text-gray-500">处理中</p>
-                <p className="text-2xl font-bold text-gray-900">{stats.processing}</p>
+                <p className="text-xl font-bold text-gray-800">{stats.processing}</p>
               </div>
             </div>
           </div>
-          <div className="bg-white rounded-xl p-4 shadow-sm border border-gray-100">
+          <div className="bg-white rounded-xl p-4 shadow-sm">
             <div className="flex items-center gap-3">
-              <div className="p-2 bg-green-50 rounded-lg">
+              <div className="w-10 h-10 rounded-lg bg-green-100 flex items-center justify-center">
                 <CheckCircle className="w-5 h-5 text-green-600" />
               </div>
               <div>
                 <p className="text-sm text-gray-500">已解决</p>
-                <p className="text-2xl font-bold text-gray-900">{stats.resolved}</p>
+                <p className="text-xl font-bold text-gray-800">{stats.resolved}</p>
               </div>
             </div>
           </div>
         </div>
 
-        <div className="bg-white rounded-xl shadow-sm border border-gray-100">
+        <div className="bg-white rounded-xl shadow-sm">
           <div className="p-4 border-b border-gray-100">
-            <div className="flex flex-col md:flex-row gap-4">
-              <div className="relative flex-1">
-                <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="flex overflow-x-auto gap-2">
+                {statusFilters.map((filter) => (
+                  <button
+                    key={filter.id}
+                    onClick={() => setStatusFilter(filter.id)}
+                    className={cn(
+                      'flex items-center gap-2 px-4 py-2 rounded-lg font-medium transition-colors whitespace-nowrap',
+                      statusFilter === filter.id
+                        ? 'bg-cyan-500 text-white'
+                        : 'text-gray-600 hover:bg-gray-100'
+                    )}
+                  >
+                    {filter.label}
+                    <span
+                      className={cn(
+                        'px-2 py-0.5 text-xs rounded-full',
+                        statusFilter === filter.id ? 'bg-white/20' : 'bg-gray-200'
+                      )}
+                    >
+                      {filter.count}
+                    </span>
+                  </button>
+                ))}
+              </div>
+              <div className="relative">
+                <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
                 <input
                   type="text"
-                  placeholder="搜索订单号或投诉描述..."
+                  placeholder="搜索订单号/标题..."
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  className="w-full pl-10 pr-4 py-2 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                  className="pl-9 pr-4 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-cyan-500/20 focus:border-cyan-500 w-full sm:w-64"
                 />
-              </div>
-              <div className="flex items-center gap-2">
-                <Filter className="w-4 h-4 text-gray-400" />
-                <select
-                  value={statusFilter}
-                  onChange={(e) => setStatusFilter(e.target.value as ComplaintStatus | 'all')}
-                  className="px-4 py-2 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-                >
-                  <option value="all">全部状态</option>
-                  {Object.entries(COMPLAINT_STATUS_LABELS).map(([value, label]) => (
-                    <option key={value} value={value}>{label}</option>
-                  ))}
-                </select>
               </div>
             </div>
           </div>
 
-          <div className="overflow-x-auto">
-            <table className="w-full">
-              <thead className="bg-gray-50">
-                <tr>
-                  <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">订单号</th>
-                  <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">投诉人</th>
-                  <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">投诉描述</th>
-                  <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">状态</th>
-                  <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">赔付金额</th>
-                  <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">提交时间</th>
-                  <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">操作</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-gray-100">
-                {filteredComplaints.length === 0 ? (
-                  <tr>
-                    <td colSpan={7} className="px-4 py-12 text-center text-gray-500">
-                      暂无投诉记录
-                    </td>
-                  </tr>
-                ) : (
-                  filteredComplaints.map((complaint) => {
-                    const StatusIcon = STATUS_ICONS[complaint.status];
-                    return (
-                      <tr key={complaint.id} className="hover:bg-gray-50">
-                        <td className="px-4 py-4">
-                          <span className="font-medium text-blue-600">{complaint.orderNo}</span>
-                        </td>
-                        <td className="px-4 py-4 text-gray-900">{complaint.customerName}</td>
-                        <td className="px-4 py-4 max-w-xs">
-                          <p className="text-gray-600 truncate">{complaint.description}</p>
-                        </td>
-                        <td className="px-4 py-4">
-                          <span className={cn(
-                            'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium',
-                            STATUS_COLORS[complaint.status]
-                          )}>
-                            <StatusIcon className="w-3 h-3" />
-                            {COMPLAINT_STATUS_LABELS[complaint.status]}
-                          </span>
-                        </td>
-                        <td className="px-4 py-4">
-                          <span className={complaint.compensationAmount > 0 ? 'text-green-600 font-medium' : 'text-gray-500'}>
-                            {complaint.compensationAmount > 0 ? formatMoney(complaint.compensationAmount) : '-'}
-                          </span>
-                        </td>
-                        <td className="px-4 py-4 text-gray-500 text-sm">{formatDateTime(complaint.createdAt)}</td>
-                        <td className="px-4 py-4">
-                          <button
-                            onClick={() => navigate(`/complaints/${complaint.id}`)}
-                            className="inline-flex items-center gap-1 text-blue-600 hover:text-blue-700 text-sm"
+          {loading ? (
+            <div className="p-8">
+              {Array.from({ length: 5 }).map((_, i) => (
+                <div key={i} className="animate-pulse mb-4">
+                  <div className="h-4 bg-gray-200 rounded w-32 mb-2" />
+                  <div className="h-3 bg-gray-200 rounded w-48" />
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="divide-y divide-gray-100">
+              {filteredComplaints.length === 0 ? (
+                <div className="p-8 text-center text-gray-500">暂无投诉数据</div>
+              ) : (
+                filteredComplaints.map((complaint) => {
+                  const statusInfo = getStatusInfo(complaint.status);
+                  const StatusIcon = statusInfo.icon;
+                  const complaintType = complaint.type || 'other';
+                  return (
+                    <div key={complaint.id} className="p-4 hover:bg-gray-50">
+                      <div className="flex items-start justify-between mb-2">
+                        <div className="flex items-center gap-3">
+                          <div
+                            className={cn(
+                              'w-10 h-10 rounded-lg flex items-center justify-center',
+                              complaintType === 'temperature'
+                                ? 'bg-red-100'
+                                : complaintType === 'delay'
+                                ? 'bg-orange-100'
+                                : complaintType === 'damage'
+                                ? 'bg-yellow-100'
+                                : 'bg-gray-100'
+                            )}
                           >
-                            <Eye className="w-4 h-4" />
-                            查看
-                          </button>
-                        </td>
-                      </tr>
-                    );
-                  })
-                )}
-              </tbody>
-            </table>
-          </div>
+                            <MessageSquare
+                              className={cn(
+                                'w-5 h-5',
+                                complaintType === 'temperature'
+                                  ? 'text-red-600'
+                                  : complaintType === 'delay'
+                                  ? 'text-orange-600'
+                                  : complaintType === 'damage'
+                                  ? 'text-yellow-600'
+                                  : 'text-gray-600'
+                              )}
+                            />
+                          </div>
+                          <div>
+                            <h4 className="font-medium text-gray-800">{complaint.title || '投诉'}</h4>
+                            <p className="text-sm text-gray-500">
+                              订单号: {complaint.orderNo || '-'} · {getTypeLabel(complaintType)}
+                            </p>
+                          </div>
+                        </div>
+                        <span
+                          className={cn(
+                            'flex items-center gap-1 px-2 py-1 text-xs font-medium rounded-full',
+                            statusInfo.className
+                          )}
+                        >
+                          <StatusIcon className="w-3 h-3" />
+                          {statusInfo.label}
+                        </span>
+                      </div>
+                      <p className="text-sm text-gray-600 mb-3">{complaint.description}</p>
+                      {complaint.response && (
+                        <div className="bg-cyan-50 rounded-lg p-3">
+                          <p className="text-xs text-cyan-600 font-medium mb-1">处理回复:</p>
+                          <p className="text-sm text-cyan-800">{complaint.response}</p>
+                        </div>
+                      )}
+                      <div className="flex items-center justify-between mt-3 text-xs text-gray-400">
+                        <span>提交时间: {formatDateTime(complaint.createdAt)}</span>
+                        {complaint.respondedAt && (
+                          <span>回复时间: {formatDateTime(complaint.respondedAt)}</span>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          )}
         </div>
       </div>
-    </Layout>
   );
 }

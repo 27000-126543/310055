@@ -1,11 +1,10 @@
 import { useState, useEffect } from 'react';
 import { MapPin, Truck, Package, QrCode, Clock, AlertTriangle, CheckCircle, Phone, Bell } from 'lucide-react';
-import Layout from '@/components/Layout';
 import { api } from '@/utils/api';
 import { formatDateTime, formatMoney, formatOrderStatus, getStatusColor } from '@/utils/format';
 import { cn } from '@/lib/utils';
 import type { Order, Alert } from '../../shared/types';
-import { useAuthStore } from '@/stores/auth';
+import { useAuthStore } from '@/store/auth';
 
 type Tab = 'pending' | 'in_progress' | 'completed' | 'alerts';
 
@@ -53,7 +52,7 @@ export default function DriverTasks() {
     (o) => o.status === 'signed' || o.status === 'completed'
   );
   const driverAlerts = alerts.filter(
-    (a) => a.relatedDriverId === user?.id || a.relatedOrderId !== undefined
+    (a) => orders.some(o => o.id === a.orderId)
   );
 
   const handleAcceptOrder = async (orderId: number) => {
@@ -120,6 +119,16 @@ export default function DriverTasks() {
     }
   };
 
+  const getAlertTypeInfo = (type: string) => {
+    if (type.startsWith('temperature')) {
+      return { label: '温度异常', className: 'bg-red-100 text-red-600', iconColor: 'text-red-600' };
+    }
+    if (type === 'delay') {
+      return { label: '运输延迟', className: 'bg-orange-100 text-orange-600', iconColor: 'text-orange-600' };
+    }
+    return { label: '其他告警', className: 'bg-yellow-100 text-yellow-600', iconColor: 'text-yellow-600' };
+  };
+
   const tabs = [
     { id: 'pending' as Tab, label: '待接单', count: pendingOrders.length, icon: Package },
     { id: 'in_progress' as Tab, label: '运输中', count: inProgressOrders.length, icon: Truck },
@@ -141,7 +150,6 @@ export default function DriverTasks() {
   };
 
   return (
-    <Layout>
       <div className="space-y-6">
         <div className="flex items-center justify-between">
           <h1 className="text-2xl font-bold text-gray-800">司机工作台</h1>
@@ -212,54 +220,51 @@ export default function DriverTasks() {
               {driverAlerts.length === 0 ? (
                 <div className="p-8 text-center text-gray-500">暂无告警信息</div>
               ) : (
-                driverAlerts.map((alert) => (
-                  <div key={alert.id} className="p-4 hover:bg-gray-50">
-                    <div className="flex items-start gap-3">
-                      <div
-                        className={cn(
-                          'w-10 h-10 rounded-lg flex items-center justify-center flex-shrink-0',
-                          alert.type === 'temperature'
-                            ? 'bg-red-100'
-                            : alert.type === 'delay'
-                            ? 'bg-orange-100'
-                            : 'bg-yellow-100'
-                        )}
-                      >
-                        <AlertTriangle
+                driverAlerts.map((alert) => {
+                  const typeInfo = getAlertTypeInfo(alert.type);
+                  return (
+                    <div key={alert.id} className="p-4 hover:bg-gray-50">
+                      <div className="flex items-start gap-3">
+                        <div
                           className={cn(
-                            'w-5 h-5',
-                            alert.type === 'temperature'
-                              ? 'text-red-600'
-                              : alert.type === 'delay'
-                              ? 'text-orange-600'
-                              : 'text-yellow-600'
+                            'w-10 h-10 rounded-lg flex items-center justify-center flex-shrink-0',
+                            typeInfo.className
                           )}
-                        />
-                      </div>
-                      <div className="flex-1">
-                        <div className="flex items-center justify-between">
-                          <h4 className="font-medium text-gray-800">{alert.title}</h4>
-                          <span className="text-xs text-gray-400">{formatDateTime(alert.createdAt)}</span>
+                        >
+                          <AlertTriangle className={cn('w-5 h-5', typeInfo.iconColor)} />
                         </div>
-                        <p className="text-sm text-gray-500 mt-1">{alert.description}</p>
-                        {!alert.acknowledged && (
-                          <button
-                            onClick={() => handleAcknowledgeAlert(alert.id)}
-                            disabled={acknowledgingAlertId === alert.id}
-                            className={cn(
-                              'mt-2 px-3 py-1 text-sm rounded-lg transition-colors',
-                              acknowledgingAlertId === alert.id
-                                ? 'bg-gray-100 text-gray-400'
-                                : 'bg-cyan-100 text-cyan-700 hover:bg-cyan-200'
-                            )}
-                          >
-                            {acknowledgingAlertId === alert.id ? '处理中...' : '确认告警'}
-                          </button>
-                        )}
+                        <div className="flex-1">
+                          <div className="flex items-center justify-between">
+                            <h4 className="font-medium text-gray-800">
+                              {alert.orderNo ? `${alert.orderNo} - ` : ''}{typeInfo.label}
+                            </h4>
+                            <span className="text-xs text-gray-400">{formatDateTime(alert.createdAt)}</span>
+                          </div>
+                          <p className="text-sm text-gray-500 mt-1">{alert.message}</p>
+                          {alert.temperature !== undefined && (
+                            <p className="text-xs text-red-500 mt-1">
+                              当前温度: {alert.temperature}°C / 阈值: {alert.threshold}°C
+                            </p>
+                          )}
+                          {!alert.acknowledged && (
+                            <button
+                              onClick={() => handleAcknowledgeAlert(alert.id)}
+                              disabled={acknowledgingAlertId === alert.id}
+                              className={cn(
+                                'mt-2 px-3 py-1 text-sm rounded-lg transition-colors',
+                                acknowledgingAlertId === alert.id
+                                  ? 'bg-gray-100 text-gray-400'
+                                  : 'bg-cyan-100 text-cyan-700 hover:bg-cyan-200'
+                              )}
+                            >
+                              {acknowledgingAlertId === alert.id ? '处理中...' : '确认告警'}
+                            </button>
+                          )}
+                        </div>
                       </div>
                     </div>
-                  </div>
-                ))
+                  );
+                })
               )}
             </div>
           ) : (
@@ -303,7 +308,7 @@ export default function DriverTasks() {
                       </div>
                       <div>
                         <p className="text-gray-500">运费</p>
-                        <p className="font-medium text-cyan-600">{formatMoney(order.estimatedCost)}</p>
+                        <p className="font-medium text-cyan-600">{formatMoney(order.freight)}</p>
                       </div>
                     </div>
 
@@ -364,6 +369,5 @@ export default function DriverTasks() {
           )}
         </div>
       </div>
-    </Layout>
   );
 }

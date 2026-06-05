@@ -125,7 +125,6 @@ export default function OrderNew() {
   };
 
   return (
-    <Layout>
       <div className="space-y-6">
         <div className="flex items-center gap-4">
           <button
